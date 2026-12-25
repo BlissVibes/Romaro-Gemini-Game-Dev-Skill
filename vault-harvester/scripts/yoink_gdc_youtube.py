@@ -73,7 +73,7 @@ def main() -> None:
     parser.add_argument("--set-idle-on-finish", action="store_true")
     parser.add_argument("--prescan", action="store_true")
     parser.add_argument("--no-whisper", action="store_true", help="Disable faster-whisper fallback for captionless videos")
-    parser.add_argument("--whisper-model", type=str, default="small.en", help="faster-whisper model size (default: small.en)")
+    parser.add_argument("--whisper-model", type=str, default="", help="faster-whisper model (empty = auto-detect best local model)")
     args = parser.parse_args()
 
     manifest = ManifestStore()
