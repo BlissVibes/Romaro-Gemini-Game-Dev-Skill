@@ -112,6 +112,13 @@ class MonitorHandler(http.server.SimpleHTTPRequestHandler):
         if path in ("/", "/monitor", "/monitor.html"):
             self.path = "/monitor.html"
             return super().do_GET()
+        if path in ("/chat", "/chat.html"):
+            self.path = "/chat.html"
+            return super().do_GET()
+        if path == "/api/rag/providers":
+            from romaro_rag import RomaroChatEngine
+
+            return self._send_json(200, RomaroChatEngine.list_providers())
         if path == "/api/status":
             if STATUS_JSON.exists():
                 try:
@@ -121,14 +128,59 @@ class MonitorHandler(http.server.SimpleHTTPRequestHandler):
             else:
                 data = TelemetryStore().data
             data["network"] = TAILSCALE_INFO
-            payload = json.dumps(data).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Cache-Control", "no-store")
-            self.end_headers()
-            self.wfile.write(payload)
-            return
+            return self._send_json(200, data)
         return super().do_GET()
+
+    def _send_json(self, code: int, obj: Any) -> None:
+        payload = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_POST(self) -> None:
+        client_ip = self.client_address[0] if self.client_address else ""
+        if not is_client_allowed(client_ip):
+            return self._send_json(403, {"error": "403 Forbidden: Access restricted to localhost and Tailscale."})
+
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(min(length, 2_000_000)) if length > 0 else b"{}"
+        try:
+            body = json.loads(raw.decode("utf-8", errors="replace"))
+        except Exception:
+            return self._send_json(400, {"error": "Invalid JSON body"})
+
+        path = self.path.split("?", 1)[0].lower()
+        try:
+            from romaro_rag import HybridRetriever, RomaroChatEngine
+
+            if path == "/api/rag/search":
+                res = HybridRetriever().search(
+                    query=str(body.get("query") or ""),
+                    top_k=int(body.get("top_k") or 8),
+                    bucket=str(body.get("bucket") or ""),
+                    game=str(body.get("game") or ""),
+                    expand_context=bool(body.get("expand_context", True)),
+                    use_reranker=bool(body.get("use_reranker", True)),
+                )
+                return self._send_json(200, res)
+            if path == "/api/rag/chat":
+                res = RomaroChatEngine().chat(
+                    message=str(body.get("message") or ""),
+                    history=body.get("history") or [],
+                    provider=str(body.get("provider") or "auto"),
+                    model=str(body.get("model") or ""),
+                    top_k=int(body.get("top_k") or 8),
+                    bucket=str(body.get("bucket") or ""),
+                    game=str(body.get("game") or ""),
+                    expand_context=bool(body.get("expand_context", True)),
+                    use_reranker=bool(body.get("use_reranker", True)),
+                )
+                return self._send_json(200, res)
+        except Exception as exc:
+            return self._send_json(500, {"error": str(exc)})
+        return self._send_json(404, {"error": "Unknown POST endpoint"})
 
 
 def main() -> None:

@@ -1,83 +1,79 @@
-# Romaro — Gemini / Antigravity Game Design & Multiplayer Balance Skill
+# Romaro — Gemini / Antigravity Game Design Skill, Hybrid RAG & Game Dev Chatbot
 
-**Romaro** (honoring John Romero) is a reusable game-design architecture skill and reference library for **Google Antigravity / Gemini** agents. It distills **13 Universal Laws**, **6 Synthesis Volumes**, **14 Game/Domain Dossiers**, and a **SIGGRAPH & GDC Master Catalog** (~194 indexed talks/papers) into an actionable `Flash -> Helium -> Neon -> Carbon` research-and-design pipeline, paired with optional offline **SQLite FTS5** vault harvesters and a live **Tailscale-ready** monitoring dashboard.
+**Romaro** (honoring John Romero) is a turnkey game-design architecture skill, **4-Layer Hybrid RAG engine**, **local MCP server**, and **web chatbot** for **Google Antigravity / Gemini / Claude / Cursor** or **100% offline local LLMs (Ollama / Qwen)**.
+
+It combines:
+- **13 Universal Laws**, **6 Synthesis Volumes**, **14 Game/Domain Dossiers**, and a **SIGGRAPH & GDC Master Catalog** (~194 indexed talks/papers)
+- **Yoink Offline Corpus Harvesters** (Valve, Bungie, *Game AI Pro* Vols 1–3, GDC Vault `/free`, GDC & dev YouTube transcripts with `[HH:MM:SS]` + `faster-whisper` audio fallback, *Game Developer* Magazine, netcode/studio blogs, and swarm/XPBD physics papers)
+- **4-Layer Hybrid RAG (`romaro_rag.py`):** SQLite **FTS5** + **`BAAI/bge-large-en-v1.5`** float16 dense vectors + **Reciprocal Rank Fusion** + **`BAAI/bge-reranker-v2-m3`** Cross-Encoder reranker + **Parent ±1 context expansion** with exact clickable YouTube `&t=<s>s` and PDF `Page N` citations.
 
 ---
 
-## Repository Structure
+## Quickstart (Turnkey Install)
 
-```text
-Romaro-Gemini-Game-Dev-Skill/
-├── SKILL.md                  # Core Antigravity skill definition & workflow
-├── README.md
-├── .gitignore
-├── references/
-│   ├── 00_LAWS_1_TO_6_ASYMMETRIC_BALANCE.md
-│   ├── 01_LAWS_7_TO_8_ECONOMY_SNOWBALL_TOPOLOGY.md
-│   ├── 02_LAW_9_TF2_ANTI_ITEM_CREEP.md
-│   ├── 03_LAWS_10_TO_13_SIGGRAPH_ROMERO_GDC.md
-│   ├── SIGGRAPH_GDC_ARCHIVE_MASTER_CATALOG.md
-│   ├── dossiers/             # 14 deep-dive dossiers (LoL, Overwatch, Valorant, Deadlock, TF2, Titanfall 2, L4D, Mech Rodeo, etc.)
-│   └── volumes/              # 6 assembled reference volumes
-├── scripts/
-│   └── query_romaro.py       # Offline SQLite FTS5 + per-game entity query CLI
-└── vault-harvester/          # Optional Yoink-compliant offline corpus harvesters & monitor
-    ├── monitor.html          # Fixed-layout live harvest & game catalog dashboard
-    └── scripts/
-        ├── build_romaro_index.py
-        ├── game_entities.py
-        ├── harvest_telemetry.py
-        ├── query_romaro.py
-        ├── romaro_monitor_server.py
-        ├── run_full_harvest.py
-        ├── yoink_archive_org.py
-        ├── yoink_common.py
-        ├── yoink_dev_blogs.py
-        ├── yoink_game_ai_pro.py
-        ├── yoink_gdc_vault_free.py
-        ├── yoink_gdc_youtube.py
-        ├── yoink_papers_swarms.py
-        ├── yoink_postmortems_and_gdds.py
-        ├── yoink_studios_and_siggraph.py
-        └── yoink_youtube_channels.py
+### Windows (PowerShell)
+```powershell
+git clone https://github.com/BlissVibes/Romaro-Gemini-Game-Dev-Skill.git
+cd Romaro-Gemini-Game-Dev-Skill
+.\setup.ps1
+```
+
+### macOS / Linux
+```bash
+git clone https://github.com/BlissVibes/Romaro-Gemini-Game-Dev-Skill.git
+cd Romaro-Gemini-Game-Dev-Skill
+chmod +x setup.sh && ./setup.sh
+```
+
+By default, the vault stores data inside `vault-harvester/`. To store the downloaded corpus on another drive/folder, set `ROMARO_VAULT_DIR`:
+```powershell
+$env:ROMARO_VAULT_DIR = "D:\RomaroVault"
 ```
 
 ---
 
-## Installing the Skill in Antigravity
-
-Copy the root skill files (`SKILL.md`, `references/`, `scripts/`) into your local Antigravity skills directory:
+## Build Your Local Hybrid RAG Knowledge Base
 
 ```powershell
-$dest = "$HOME\.gemini\config\skills\romaro"
-New-Item -ItemType Directory -Force -Path $dest | Out-Null
-Copy-Item -Path .\SKILL.md, .\references, .\scripts -Destination $dest -Recurse -Force
+cd vault-harvester\scripts
+..\..\.venv\Scripts\python.exe run_full_harvest.py --mode full
+..\..\.venv\Scripts\python.exe build_romaro_index.py
+..\..\.venv\Scripts\python.exe romaro_rag.py --build-vectors
 ```
-
-Once installed, Antigravity automatically activates **Romaro** whenever you design, audit, balance, or troubleshoot game mechanics, classes, weapons, swarm AI, economies, maps, netcode, or multiplayer systems.
 
 ---
 
-## Optional: Offline FTS5 Vault & Live Monitor
+## Option A — Connect as a Local MCP Server (Best for Antigravity / Claude / Cursor)
 
-The `vault-harvester/` scripts let you build a local, citation-ready **SQLite FTS5** knowledge base (`romaro_fts.db`) from open-access sources (Valve & Bungie publications, *Game AI Pro* Vols 1–3, GDC Vault `/free` slides, GDC & dev YouTube transcripts with `[HH:MM:SS]` deep-links, *Game Developer* Magazine on Archive.org, netcode/studio blogs, and swarm/XPBD physics papers):
-
-```powershell
-cd .\vault-harvester\scripts
-pip install requests beautifulsoup4 pypdf yt-dlp
-python run_full_harvest.py --mode full
-python build_romaro_index.py
+Add `romaro-rag` to your `mcp_config.json` (adjust paths to your clone):
+```json
+{
+  "mcpServers": {
+    "romaro-rag": {
+      "command": "/ABS/PATH/TO/Romaro-Gemini-Game-Dev-Skill/.venv/Scripts/python.exe",
+      "args": ["/ABS/PATH/TO/Romaro-Gemini-Game-Dev-Skill/vault-harvester/scripts/romaro_rag_mcp.py"],
+      "env": {
+        "ROMARO_VAULT_DIR": "/ABS/PATH/TO/YOUR/VAULT"
+      }
+    }
+  }
+}
 ```
+Exposes `romaro_hybrid_search`, `romaro_game_catalog`, and `romaro_vault_stats`.
 
-Start the local monitor (also works over Tailscale with `tailscale serve --bg --yes --tcp=8770 tcp://127.0.0.1:8770`):
+---
 
+## Option B — Local & Tailscale Game Dev Chatbot UI (`Ollama` / `Gemini` / `Retrieval-Only`)
+
+Start the local web server (serves both the Live Harvest Monitor at `/` and the Hybrid RAG Chatbot at `/chat`):
 ```powershell
-python romaro_monitor_server.py --host 127.0.0.1 --port 8770
+..\..\.venv\Scripts\python.exe romaro_monitor_server.py --host 127.0.0.1 --port 8770
 ```
-
-Query the offline vault by topic or game:
-
-```powershell
-python query_romaro.py "snapshot interpolation" --bucket dev_blogs --limit 5
-python query_romaro.py --game "Team Fortress 2"
-```
+- **100% Offline Local LLM (Ollama + Qwen):** Install [Ollama](https://ollama.com/), pull a model (`ollama pull qwen2.5:14b`), and open `http://127.0.0.1:8770/chat`.
+- **Gemini API:** Set `GEMINI_API_KEY` before launching the server and pick **Gemini API** in `/chat`.
+- **Retrieval-Only Mode:** Instant cited search with zero LLM required.
+- **Remote Access Over Tailscale:**
+  ```powershell
+  tailscale serve --bg --yes --tcp=8770 tcp://127.0.0.1:8770
+  ```
+  Access `/` and `/chat` securely from any of your Tailscale devices (`http://<your-machine>.tail*.ts.net:8770/chat`).

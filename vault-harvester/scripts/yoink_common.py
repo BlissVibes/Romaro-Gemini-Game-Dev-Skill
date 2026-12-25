@@ -16,7 +16,7 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 
 import requests
 
-DB_ROOT = Path(r"X:\Romaro Database - Game Design Docs")
+DB_ROOT = Path(os.environ.get("ROMARO_VAULT_DIR") or Path(__file__).resolve().parent.parent).resolve()
 INDEX_DIR = DB_ROOT / "index"
 MANIFEST_PATH = INDEX_DIR / "yoink_manifest.json"
 FTS_DB_PATH = INDEX_DIR / "romaro_fts.db"

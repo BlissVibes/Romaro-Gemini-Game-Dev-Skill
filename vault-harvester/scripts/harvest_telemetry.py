@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from yoink_common import file_lock
 
-DB_ROOT = Path(r"X:\Romaro Database - Game Design Docs")
+DB_ROOT = Path(os.environ.get("ROMARO_VAULT_DIR") or Path(__file__).resolve().parent.parent).resolve()
 INDEX_DIR = DB_ROOT / "index"
 STATUS_JSON = INDEX_DIR / "harvest_status.json"
 STATUS_JS = INDEX_DIR / "harvest_status.js"

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Romaro AI — Game Design RAG Chatbot</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #121821;
+      --panel-2: #18212d;
+      --border: #253244;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .title-row { display: flex; align-items: center; gap: 12px; }
+    h1 { margin: 0; font-size: 19px; }
+    .sub { color: var(--muted); font-size: 12px; }
+    .nav-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--accent);
+      text-decoration: none;
+    }
+    .nav-btn:hover { border-color: var(--accent); }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 20px;
+      background: #0e141c; border-bottom: 1px solid var(--border); align-items: center;
+    }
+    .ctrl { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+    select, input[type="text"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 6px; padding: 6px 9px; font-size: 12px;
+    }
+    .chat-wrap {
+      flex: 1; overflow-y: auto; padding: 20px; max-width: 1080px; width: 100%; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .msg {
+      padding: 14px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--panel); line-height: 1.55; font-size: 14px; white-space: pre-wrap;
+    }
+    .msg.user { background: #142233; border-color: #24405c; align-self: flex-end; max-width: 82%; }
+    .msg.assistant { align-self: stretch; }
+    .msg-meta { font-size: 11px; color: var(--muted); margin-bottom: 6px; font-weight: 600; text-transform: uppercase; }
+    .cites { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
+    .cite-card {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 8px 10px; font-size: 12px;
+    }
+    .cite-card a { color: var(--accent); text-decoration: none; word-break: break-all; }
+    .cite-card a:hover { text-decoration: underline; }
+    .composer {
+      padding: 14px 20px; background: var(--panel); border-top: 1px solid var(--border);
+    }
+    .composer-inner { max-width: 1080px; margin: 0 auto; display: flex; gap: 10px; }
+    textarea {
+      flex: 1; resize: none; height: 52px; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text);
+      font-family: inherit; font-size: 14px;
+    }
+    button {
+      padding: 0 18px; border-radius: 8px; border: 1px solid var(--accent);
+      background: #0ea5e9; color: #061018; font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    button:disabled { opacity: 0.5; cursor: wait; }
+    .hint { color: var(--amber); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title-row">
+      <a class="nav-btn" href="./">&larr; Live Monitor</a>
+      <div>
+        <h1>Romaro AI &mdash; Hybrid Game Design Chatbot</h1>
+        <div class="sub" id="vaultPill">Loading vault &amp; vector index status...</div>
+      </div>
+    </div>
+    <div class="sub" id="ollamaHint"></div>
+  </header>
+
+  <div class="controls">
+    <label class="ctrl">Provider
+      <select id="providerSel">
+        <option value="auto">Auto (Ollama &rarr; Gemini &rarr; Retrieval)</option>
+        <option value="ollama">Local Ollama (Qwen / Llama)</option>
+        <option value="gemini">Gemini API</option>
+        <option value="retrieval">Retrieval-Only (Instant Citations)</option>
+      </select>
+    </label>
+    <label class="ctrl">Model
+      <select id="modelSel"><option value="">Default</option></select>
+    </label>
+    <label class="ctrl">Bucket
+      <input id="bucketIn" type="text" placeholder="e.g. gameaipro, dev_blogs" style="width:150px" />
+    </label>
+    <label class="ctrl">Game
+      <input id="gameIn" type="text" placeholder="e.g. Halo, TF2, L4D" style="width:140px" />
+    </label>
+    <label class="ctrl"><input id="rerankChk" type="checkbox" checked /> Reranker</label>
+    <label class="ctrl"><input id="expandChk" type="checkbox" checked /> Parent &plusmn;1 Context</label>
+  </div>
+
+  <div class="chat-wrap" id="chatWrap">
+    <div class="msg assistant">
+      <div class="msg-meta">Romaro Ready</div>
+      Ask any game design, asymmetric balance, economy, netcode, swarm AI, or level-topology question. Every answer is grounded in your local FTS5 + Dense Vector + Reranked Vault with clickable YouTube timestamps and PDF page citations.
+    </div>
+  </div>
+
+  <div class="composer">
+    <div class="composer-inner">
+      <textarea id="promptBox" placeholder="Ask Romaro (e.g., How does Left 4 Dead or Game AI Pro prevent 300 swarm units from dogpiling one player?)"></textarea>
+      <button id="sendBtn">Ask</button>
+    </div>
+  </div>
+
+  <script>
+    const history = [];
+    const chatWrap = document.getElementById("chatWrap");
+    const promptBox = document.getElementById("promptBox");
+    const sendBtn = document.getElementById("sendBtn");
+    const providerSel = document.getElementById("providerSel");
+    const modelSel = document.getElementById("modelSel");
+
+    function esc(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    async function loadProviders() {
+      try {
+        const r = await fetch("api/rag/providers");
+        const p = await r.json();
+        const vec = p.vectors || {};
+        const vecTxt = vec.ready ? `Vectors: ${vec.chunk_count} chunks (${(vec.bytes/1048576).toFixed(0)} MB)` : "Vectors: building/not built (FTS5 active)";
+        const ol = p.ollama || {};
+        document.getElementById("vaultPill").textContent = `${vecTxt} · Ollama: ${ol.online ? (ol.models.length + " models") : "offline"} · Gemini: ${p.gemini?.configured ? "ready" : "no key"}`;
+        modelSel.innerHTML = '<option value="">Auto / Default</option>' + (ol.models || []).map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join("");
+        if (ol.online && (!ol.models || !ol.models.length)) {
+          document.getElementById("ollamaHint").innerHTML = '<span class="hint">Ollama online with 0 models — run: <code>ollama pull qwen2.5:14b</code></span>';
+        }
+      } catch (e) {
+        document.getElementById("vaultPill").textContent = "Failed to load providers.";
+      }
+    }
+
+    function appendMsg(role, meta, text, hits) {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      let html = `<div class="msg-meta">${esc(meta)}</div><div>${esc(text)}</div>`;
+      if (hits && hits.length) {
+        html += '<div class="cites">' + hits.map((h, i) => {
+          const url = h.cite_url || "";
+          const loc = h.locator ? ` (${esc(h.locator)})` : "";
+          const link = url.startsWith("http") ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>` : `<span>${esc(h.path)}</span>`;
+          return `<div class="cite-card"><strong>[${i+1}] [${esc(h.bucket)}] ${esc(h.title)}${loc}</strong><br/>${link}</div>`;
+        }).join("") + '</div>';
+      }
+      div.innerHTML = html;
+      chatWrap.appendChild(div);
+      chatWrap.scrollTop = chatWrap.scrollHeight;
+    }
+
+    async function sendChat() {
+      const msg = promptBox.value.trim();
+      if (!msg) return;
+      promptBox.value = "";
+      appendMsg("user", "You", msg, null);
+      sendBtn.disabled = true;
+      try {
+        const res = await fetch("api/rag/chat", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({
+            message: msg,
+            history,
+            provider: providerSel.value,
+            model: modelSel.value,
+            bucket: document.getElementById("bucketIn").value.trim(),
+            game: document.getElementById("gameIn").value.trim(),
+            use_reranker: document.getElementById("rerankChk").checked,
+            expand_context: document.getElementById("expandChk").checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Request failed");
+        history.push({role: "user", content: msg});
+        history.push({role: "assistant", content: data.answer});
+        const rag = data.rag || {};
+        appendMsg("assistant", `Romaro (${data.provider}:${data.model} · ${rag.elapsed_ms || 0} ms)`, data.answer, rag.hits || []);
+      } catch (err) {
+        appendMsg("assistant", "Error", String(err), null);
+      } finally {
+        sendBtn.disabled = false;
+      }
+    }
+
+    sendBtn.addEventListener("click", sendChat);
+    promptBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); }
+    });
+    loadProviders();
+  </script>
+</body>
+</html>

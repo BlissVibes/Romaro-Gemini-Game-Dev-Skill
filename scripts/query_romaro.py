@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import argparse
-import json
+import os
 import re
 import sqlite3
 import time
 from pathlib import Path
 from typing import Dict, List
 
-DEFAULT_DB = Path(r"X:\Romaro Database - Game Design Docs\index\romaro_fts.db")
+import json
+DEFAULT_DB = (
+    Path(os.environ.get("ROMARO_VAULT_DIR") or Path(__file__).resolve().parent.parent).resolve()
+    / "index"
+    / "romaro_fts.db"
+)
 _TS_RE = re.compile(r"\[(\d{2}):(\d{2}):(\d{2})\]")
 _LOC_RE = re.compile(r"---\s*\[(Page\s+\d+|Slide\s+\d+)\]\s*---", re.IGNORECASE)
 
