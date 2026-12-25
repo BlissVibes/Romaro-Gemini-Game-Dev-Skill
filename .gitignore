@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.db
+*.db-journal
+*.db-wal
+*.db.tmp
+*.tmp
+*.lock
+*.pdf
+*.pptx
+*.ppt
+*.vtt
+index/
+.env
+.venv/
+venv/

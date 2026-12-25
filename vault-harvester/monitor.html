@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Romaro Database — Live Harvest & Game Catalog Monitor</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #121821;
+      --panel-2: #18212d;
+      --border: #253244;
+      --text: #e6edf3;
+      --muted: #8b9bb0;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.45;
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 12px; margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    h1 { margin: 0; font-size: 22px; letter-spacing: 0.3px; }
+    .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      background: var(--panel-2); border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
+    .dot.running { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .cards {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 14px 16px; min-height: 92px;
+    }
+    .card .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.6px; }
+    .card .v {
+      font-size: 22px; font-weight: 700; margin-top: 4px;
+      font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .card .s {
+      color: var(--muted); font-size: 12px; margin-top: 2px;
+      font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-bottom: 18px; }
+    @media (max-width: 1020px) { .grid-2 { grid-template-columns: 1fr; } }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; overflow: hidden;
+    }
+    .panel h2 { margin: 0 0 12px 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.6px; color: var(--accent); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; min-width: 640px; }
+    th, td {
+      text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border);
+      vertical-align: middle; font-variant-numeric: tabular-nums;
+    }
+    td.num, td.status-cell { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    th { color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; white-space: nowrap; }
+    .sec-label { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .active-item {
+      height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      color: var(--muted); font-size: 12px; margin-top: 2px;
+    }
+    .bar-bg { width: 100%; height: 8px; background: #1e293b; border-radius: 999px; overflow: hidden; min-width: 90px; }
+    .bar-fg { height: 100%; background: linear-gradient(90deg, #0ea5e9, #22c55e); transition: width 0.3s ease; }
+    .badge {
+      display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 600;
+      background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    }
+    .badge.ok, .badge.done { color: var(--green); border-color: rgba(34,197,94,0.35); }
+    .badge.running, .badge.prescanned { color: var(--accent); border-color: rgba(56,189,248,0.35); }
+    .badge.warn, .badge.skip { color: var(--amber); border-color: rgba(245,158,11,0.35); }
+    .badge.err { color: var(--red); border-color: rgba(239,68,68,0.35); }
+    .search {
+      width: 100%; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); font-size: 13px; margin-bottom: 10px;
+    }
+    .games-list { max-height: 390px; overflow-y: auto; }
+    .game-row {
+      padding: 8px 10px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;
+    }
+    .game-name { font-weight: 600; font-size: 13px; }
+    .game-meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .logs {
+      background: #080b0f; border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px 12px; max-height: 260px; overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px;
+    }
+    .log-line { margin-bottom: 4px; white-space: pre-wrap; word-break: break-word; }
+    .ts { color: var(--muted); margin-right: 6px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Romaro Database — Live Harvest &amp; Game Catalog Monitor</h1>
+        <div class="sub">Vault: <code>X:\Romaro Database - Game Design Docs</code> &middot; Auto-refreshing every 2s</div>
+        <div id="tsUrls" class="sub" style="display:none; margin-top:4px; color: var(--accent);"></div>
+      </div>
+      <div class="pill">
+        <span id="stateDot" class="dot"></span>
+        <span id="stateText">Connecting...</span>
+      </div>
+    </header>
+
+    <section class="cards">
+      <div class="card">
+        <div class="k">Total Items Harvested</div>
+        <div class="v" id="cItems">0 / 0</div>
+        <div class="s" id="cPct">0% discovered</div>
+      </div>
+      <div class="card">
+        <div class="k">Storage Used / Est. Needed</div>
+        <div class="v" id="cStorage">0 MB</div>
+        <div class="s" id="cFree">X:\ Free: -- GB</div>
+      </div>
+      <div class="card">
+        <div class="k">Games Covered</div>
+        <div class="v" id="cGames">0</div>
+        <div class="s">Tagged across talks, mags &amp; canon</div>
+      </div>
+      <div class="card">
+        <div class="k">FTS5 Search Index</div>
+        <div class="v" id="cFts">0 docs</div>
+        <div class="s" id="cChunks">0 chunks (0 MB)</div>
+      </div>
+    </section>
+
+    <section class="grid-2">
+      <div class="panel">
+        <h2>Section Download Progress &amp; Storage</h2>
+        <div style="overflow-x: auto;">
+        <table>
+          <colgroup>
+            <col style="width:36%" />
+            <col style="width:16%" />
+            <col style="width:15%" />
+            <col style="width:11%" />
+            <col style="width:11%" />
+            <col style="width:11%" />
+          </colgroup>
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th>Progress</th>
+              <th>Count</th>
+              <th>Actual</th>
+              <th>Est. Total</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="secBody"></tbody>
+        </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Games Covered in Database</h2>
+        <input id="gameFilter" class="search" type="text" placeholder="Filter games (e.g. batman, halo, tf2, doom, overwatch)..." />
+        <div id="gamesList" class="games-list"></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Live Download &amp; Indexing Log</h2>
+      <div id="logsBox" class="logs"></div>
+    </section>
+  </div>
+
+  <script>
+    function fmtBytes(b) {
+      if (!b || b <= 0) return "0 MB";
+      if (b >= 1073741824) return (b / 1073741824).toFixed(2) + " GB";
+      if (b >= 1048576) return (b / 1048576).toFixed(1) + " MB";
+      return (b / 1024).toFixed(0) + " KB";
+    }
+
+    let latestData = null;
+    let lastGamesSig = "";
+    let lastLogsSig = "";
+    const rowCache = new Map();
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function setTextIfChanged(el, txt) {
+      if (el && el.textContent !== txt) el.textContent = txt;
+    }
+
+    function renderGames() {
+      if (!latestData) return;
+      const q = (document.getElementById("gameFilter").value || "").trim().toLowerCase();
+      const gamesArr = latestData.games_covered || [];
+      const sig = `${q}|${gamesArr.length}|${latestData.fts_docs || 0}`;
+      if (sig === lastGamesSig) return;
+      lastGamesSig = sig;
+
+      const list = document.getElementById("gamesList");
+      const prevScroll = list.scrollTop;
+      const games = gamesArr.filter(g => !q || g.game.toLowerCase().includes(q));
+      if (!games.length) {
+        list.innerHTML = '<div class="sub" style="padding:10px">No matching games indexed yet.</div>';
+        return;
+      }
+      list.innerHTML = games.slice(0, 120).map(g => {
+        const srcs = Object.entries(g.sources || {}).map(([k, v]) => `${escapeHtml(k)}: ${v}`).join(" · ");
+        const samples = (g.sample_titles || []).slice(0, 2).map(escapeHtml).join(" | ");
+        return `<div class="game-row">
+          <div>
+            <div class="game-name">${escapeHtml(g.game)}</div>
+            <div class="game-meta">${srcs}</div>
+            ${samples ? `<div class="game-meta">${samples}</div>` : ""}
+          </div>
+          <span class="badge ok">${g.total_docs} docs</span>
+        </div>`;
+      }).join("");
+      list.scrollTop = prevScroll;
+    }
+
+    function ensureSectionRow(tbody, key) {
+      let cached = rowCache.get(key);
+      if (cached) return cached;
+      const tr = document.createElement("tr");
+      tr.dataset.key = key;
+      tr.innerHTML = `
+        <td>
+          <div class="sec-label"></div>
+          <div class="active-item">&nbsp;</div>
+        </td>
+        <td><div class="bar-bg"><div class="bar-fg" style="width:0%"></div></div></td>
+        <td class="num count-cell"></td>
+        <td class="num actual-cell"></td>
+        <td class="num est-cell"></td>
+        <td class="status-cell"><span class="badge"></span></td>
+      `;
+      tbody.appendChild(tr);
+      cached = {
+        tr,
+        label: tr.querySelector(".sec-label"),
+        active: tr.querySelector(".active-item"),
+        bar: tr.querySelector(".bar-fg"),
+        count: tr.querySelector(".count-cell"),
+        actual: tr.querySelector(".actual-cell"),
+        est: tr.querySelector(".est-cell"),
+        badge: tr.querySelector(".badge"),
+      };
+      rowCache.set(key, cached);
+      return cached;
+    }
+
+    function render(data) {
+      latestData = data;
+      const state = (data.overall_state || "idle").toLowerCase();
+      setTextIfChanged(document.getElementById("stateText"), `${state.toUpperCase()} · ${data.updated_at ? new Date(data.updated_at).toLocaleTimeString() : ""}`);
+      const dotCls = state === "running" ? "dot running" : "dot";
+      const dotEl = document.getElementById("stateDot");
+      if (dotEl.className !== dotCls) dotEl.className = dotCls;
+
+      const tsUrlsEl = document.getElementById("tsUrls");
+      const tsUrls = (data.network && Array.isArray(data.network.urls)) ? data.network.urls : [];
+      if (tsUrls.length) {
+        if (tsUrlsEl.style.display !== "block") tsUrlsEl.style.display = "block";
+        setTextIfChanged(tsUrlsEl, "Tailscale: " + tsUrls.join("  ·  "));
+      }
+
+      const secs = Object.values(data.sections || {});
+      let sumDisc = 0, sumDone = 0, sumActual = 0, sumEst = 0;
+      const tbody = document.getElementById("secBody");
+      for (const s of secs) {
+        const key = s.key || s.label || "unknown";
+        const disc = s.discovered_total || 0;
+        const done = s.downloaded_count || 0;
+        const act = s.actual_bytes || 0;
+        const est = Math.max(act, s.est_total_bytes || 0);
+        sumDisc += disc; sumDone += done; sumActual += act; sumEst += est;
+        const pct = disc > 0 ? Math.min(100, Math.round((done / disc) * 100)) : (s.status === "done" ? 100 : 0);
+        const stCls = (s.status || "idle").toLowerCase();
+
+        const row = ensureSectionRow(tbody, key);
+        const lblText = s.label || key;
+        setTextIfChanged(row.label, lblText);
+        if (row.label.title !== lblText) row.label.title = lblText;
+        const activeTxt = s.current_item ? `Active: ${s.current_item}` : (stCls === "done" ? "Complete" : "Idle");
+        setTextIfChanged(row.active, activeTxt);
+        if (row.active.title !== activeTxt) row.active.title = activeTxt;
+        const w = `${pct}%`;
+        if (row.bar.style.width !== w) row.bar.style.width = w;
+        setTextIfChanged(row.count, `${done} / ${disc || "?"} (${pct}%)`);
+        setTextIfChanged(row.actual, fmtBytes(act));
+        setTextIfChanged(row.est, fmtBytes(est));
+        const bCls = `badge ${stCls}`;
+        if (row.badge.className !== bCls) row.badge.className = bCls;
+        setTextIfChanged(row.badge, stCls);
+      }
+
+      const totPct = sumDisc > 0 ? Math.min(100, Math.round((sumDone / sumDisc) * 100)) : 0;
+      setTextIfChanged(document.getElementById("cItems"), `${sumDone} / ${sumDisc}`);
+      setTextIfChanged(document.getElementById("cPct"), `${totPct}% complete across ${secs.length} sections`);
+      setTextIfChanged(document.getElementById("cStorage"), `${fmtBytes(sumActual)} / ${fmtBytes(sumEst)}`);
+      setTextIfChanged(document.getElementById("cFree"), `X:\\ Free: ${data.x_drive_free_gb ?? "--"} GB`);
+      setTextIfChanged(document.getElementById("cGames"), `${(data.games_covered || []).length}`);
+      setTextIfChanged(document.getElementById("cFts"), `${data.fts_docs || 0} docs`);
+      setTextIfChanged(document.getElementById("cChunks"), `${data.fts_chunks || 0} chunks (${fmtBytes(data.fts_db_bytes || 0)})`);
+
+      renderGames();
+
+      const logsArr = data.recent_logs || [];
+      const lastLog = logsArr.length ? logsArr[logsArr.length - 1] : null;
+      const logSig = `${logsArr.length}|${lastLog ? (lastLog.ts + lastLog.section + lastLog.msg) : ""}`;
+      if (logSig !== lastLogsSig) {
+        lastLogsSig = logSig;
+        const logsBox = document.getElementById("logsBox");
+        const prevLogScroll = logsBox.scrollTop;
+        const logs = logsArr.slice().reverse();
+        logsBox.innerHTML = logs.map(l => {
+          const lvl = (l.level || "INFO").toLowerCase();
+          return `<div class="log-line"><span class="ts">[${escapeHtml(l.ts)}]</span><span class="badge ${escapeHtml(lvl)}">${escapeHtml(l.level)}</span> <strong>[${escapeHtml(l.section)}]</strong> ${escapeHtml(l.msg)}</div>`;
+        }).join("");
+        logsBox.scrollTop = prevLogScroll;
+      }
+    }
+
+    async function poll() {
+      if (location.protocol.startsWith("http")) {
+        try {
+          const r = await fetch("api/status?t=" + Date.now());
+          if (r.ok) { render(await r.json()); return; }
+        } catch (e) {}
+      }
+      // file:// fallback via index/harvest_status.js
+      const old = document.getElementById("statusScript");
+      if (old) old.remove();
+      const s = document.createElement("script");
+      s.id = "statusScript";
+      s.src = "index/harvest_status.js?t=" + Date.now();
+      s.onload = () => { if (window.__ROMARO_STATUS__) render(window.__ROMARO_STATUS__); };
+      document.body.appendChild(s);
+    }
+
+    document.getElementById("gameFilter").addEventListener("input", renderGames);
+    poll();
+    setInterval(poll, 2000);
+  </script>
+</body>
+</html>
