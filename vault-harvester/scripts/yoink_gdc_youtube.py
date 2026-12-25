@@ -131,6 +131,7 @@ def main() -> None:
     )
     telemetry.flush()
 
+    aborted_429 = False
     for entry, md_dest, is_backfill in work_queue:
         if args.limit > 0 and newly_processed >= args.limit:
             break
@@ -180,10 +181,14 @@ def main() -> None:
                 if "429" in msg:
                     consecutive_429 += 1
                     if consecutive_429 >= 3:
-                        telemetry.log("WARN", "gdc_youtube", f"{consecutive_429} consecutive 429s; cooling down 180s...")
+                        telemetry.log(
+                            "WARN",
+                            "gdc_youtube",
+                            "YouTube IP subtitle cooldown active (3 consecutive 429s) — stopping cleanly so cooldown resets. Re-run later to resume.",
+                        )
                         telemetry.flush()
-                        time.sleep(180.0)
-                        consecutive_429 = 0
+                        aborted_429 = True
+                        break
                 else:
                     consecutive_429 = 0
                 continue
@@ -250,10 +255,14 @@ def main() -> None:
 
             time.sleep(4.5)
 
-    telemetry.update_section("gdc_youtube", downloaded_count=count, skipped_count=skips, error_count=errs, status="done", current_item="")
+    final_status = "paused_429" if aborted_429 else "done"
+    telemetry.update_section("gdc_youtube", downloaded_count=count, skipped_count=skips, error_count=errs, status=final_status, current_item="")
     if args.set_idle_on_finish:
         telemetry.set_overall("idle")
-        telemetry.log("OK", "orchestrator", "GDC YouTube timestamped transcript harvest & backfill complete.")
+        if aborted_429:
+            telemetry.log("WARN", "orchestrator", "GDC YouTube paused on 429 cooldown; re-run later to resume.")
+        else:
+            telemetry.log("OK", "orchestrator", "GDC YouTube timestamped transcript harvest & backfill complete.")
     telemetry.flush()
     if args.rebuild_every > 0 and newly_processed > 0:
         try:
