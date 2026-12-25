@@ -518,11 +518,28 @@ def detect_best_local_whisper_model(fallback: str = "large-v3-turbo") -> str:
     return fallback
 
 
+def _register_torch_cuda_dlls() -> None:
+    """Expose PyTorch's bundled CUDA DLLs (e.g. cublas64_12.dll) to CTranslate2 on Windows."""
+    try:
+        import torch
+
+        torch_lib = Path(torch.__file__).resolve().parent / "lib"
+        if torch_lib.exists():
+            if hasattr(os, "add_dll_directory"):
+                os.add_dll_directory(str(torch_lib))
+            cur_path = os.environ.get("PATH", "")
+            if str(torch_lib).lower() not in cur_path.lower():
+                os.environ["PATH"] = str(torch_lib) + os.pathsep + cur_path
+    except Exception:
+        pass
+
+
 def _get_whisper_model(model_size: Optional[str] = None) -> Any:
     """Lazy-load faster-whisper on CUDA float16, falling back to CPU int8 if CUDA/cuDNN fails."""
     resolved = (model_size or "").strip() or detect_best_local_whisper_model()
     if resolved in _WHISPER_MODEL_CACHE:
         return _WHISPER_MODEL_CACHE[resolved]
+    _register_torch_cuda_dlls()
     from faster_whisper import WhisperModel
 
     local_only = "/" in resolved
@@ -568,9 +585,35 @@ def transcribe_youtube_audio_whisper(
         return ""
 
     audio_path = sorted(audio_files, key=lambda p: p.stat().st_size, reverse=True)[0]
+
+    import subprocess
+    import numpy as np
+
+    ff_cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-threads",
+        "0",
+        "-i",
+        str(audio_path),
+        "-f",
+        "f32le",
+        "-ac",
+        "1",
+        "-acodec",
+        "pcm_f32le",
+        "-ar",
+        "16000",
+        "-",
+    ]
+    ff_res = subprocess.run(ff_cmd, capture_output=True, check=True)
+    audio_np = np.frombuffer(ff_res.stdout, dtype=np.float32)
+    if audio_np.size == 0:
+        return ""
+
     model, dev = _get_whisper_model(resolved_model)
     try:
-        segments, _ = model.transcribe(str(audio_path), language="en", beam_size=1, vad_filter=True)
+        segments, _ = model.transcribe(audio_np, language="en", beam_size=1, vad_filter=True)
         seg_list = list(segments)
     except Exception:
         if dev == "cuda":
@@ -578,7 +621,7 @@ def transcribe_youtube_audio_whisper(
 
             model = WhisperModel(resolved_model, device="cpu", compute_type="int8", local_files_only="/" in resolved_model)
             _WHISPER_MODEL_CACHE[resolved_model] = (model, "cpu")
-            segments, _ = model.transcribe(str(audio_path), language="en", beam_size=1, vad_filter=True)
+            segments, _ = model.transcribe(audio_np, language="en", beam_size=1, vad_filter=True)
             seg_list = list(segments)
         else:
             raise

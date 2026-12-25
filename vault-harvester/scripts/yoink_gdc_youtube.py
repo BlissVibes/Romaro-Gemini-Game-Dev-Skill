@@ -120,6 +120,7 @@ def main() -> None:
     newly_processed = 0
     skips = 0
     errs = 0
+    consecutive_429 = 0
 
     telemetry.set_overall("running")
     telemetry.update_section("gdc_youtube", downloaded_count=count, status="running")
@@ -176,7 +177,17 @@ def main() -> None:
                     break
 
             if not downloaded_ok:
+                if "429" in msg:
+                    consecutive_429 += 1
+                    if consecutive_429 >= 3:
+                        telemetry.log("WARN", "gdc_youtube", f"{consecutive_429} consecutive 429s; cooling down 180s...")
+                        telemetry.flush()
+                        time.sleep(180.0)
+                        consecutive_429 = 0
+                else:
+                    consecutive_429 = 0
                 continue
+            consecutive_429 = 0
 
             vtts = list(Path(tmpdir).glob("*.vtt"))
             md_text = ""
