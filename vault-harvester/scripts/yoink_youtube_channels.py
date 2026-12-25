@@ -21,6 +21,7 @@ from yoink_common import (
     atomic_write_text,
     clean_vtt_to_md,
     slugify,
+    transcribe_youtube_audio_whisper,
     utc_now_iso,
 )
 
@@ -269,6 +270,8 @@ def main() -> None:
     parser.add_argument("--prescan", action="store_true", help="Catalog channels only and update telemetry without downloading")
     parser.add_argument("--set-idle-on-finish", action="store_true", help="Set overall_state=idle when finished")
     parser.add_argument("--refresh-catalog", action="store_true", help="Force re-fetch of flat playlist catalog")
+    parser.add_argument("--no-whisper", action="store_true", help="Disable faster-whisper fallback for captionless videos")
+    parser.add_argument("--whisper-model", type=str, default="small.en", help="faster-whisper model size (default: small.en)")
     args = parser.parse_args()
 
     manifest = ManifestStore(namespace=SECTION_KEY)
@@ -401,27 +404,40 @@ def main() -> None:
                 consecutive_429 = 0
                 vtts = [p for p in tmpdir.iterdir() if p.is_file() and p.name.lower().endswith(".vtt")]
                 vtt_path = _pick_best_vtt(vtts)
-                if vtt_path is None:
-                    skips += 1
-                    ch_skipped += 1
-                    telemetry.log("WARN", SECTION_KEY, f"No English VTT subtitles for {slug}/{vid} ({title[:50]})")
-                    telemetry.update_section(SECTION_KEY, skipped_count=skips)
-                    telemetry.flush()
-                    print(f"[skip] {slug}/{vid}: no English VTT")
-                    time.sleep(POLITE_SLEEP_SEC)
-                    continue
+                md_text = ""
+                used_whisper = False
+                if vtt_path is not None:
+                    vtt_text = vtt_path.read_text(encoding="utf-8", errors="replace")
+                    md_text = _format_transcript_md(vtt_text, title=title, video_url=video_url)
 
-                vtt_text = vtt_path.read_text(encoding="utf-8", errors="replace")
-                md_text = _format_transcript_md(vtt_text, title=title, video_url=video_url)
+                if (vtt_path is None or not _TS_RE.search(md_text)) and not args.no_whisper:
+                    telemetry.update_section(SECTION_KEY, current_item=f"[Whisper] [{slug}] {title[:30]}")
+                    telemetry.flush()
+                    try:
+                        md_text = transcribe_youtube_audio_whisper(
+                            video_url,
+                            title=title,
+                            tmpdir=tmpdir,
+                            extra_meta={"Channel": ch["name"], "VideoID": vid},
+                            model_size=args.whisper_model,
+                        )
+                        used_whisper = bool(md_text.strip() and _TS_RE.search(md_text))
+                    except Exception as exc:
+                        telemetry.log("WARN", SECTION_KEY, f"Whisper fallback failed for {slug}/{vid}: {str(exc)[:120]}")
+                        telemetry.flush()
+
                 if not _TS_RE.search(md_text):
                     skips += 1
                     ch_skipped += 1
-                    telemetry.log("WARN", SECTION_KEY, f"Empty/un-timestamped VTT skipped for {slug}/{vid}")
+                    telemetry.log("WARN", SECTION_KEY, f"No English VTT/Whisper transcript for {slug}/{vid} ({title[:50]})")
                     telemetry.update_section(SECTION_KEY, skipped_count=skips)
                     telemetry.flush()
-                    print(f"[skip] {slug}/{vid}: empty/un-timestamped VTT")
+                    print(f"[skip] {slug}/{vid}: no English transcript")
                     time.sleep(POLITE_SLEEP_SEC)
                     continue
+
+                if used_whisper:
+                    telemetry.log("OK", SECTION_KEY, f"[Whisper] Transcribed {slug}/{vid}")
 
                 atomic_write_text(md_dest, md_text)
                 manifest.record(

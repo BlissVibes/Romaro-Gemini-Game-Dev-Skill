@@ -468,3 +468,102 @@ def clean_vtt_to_md(vtt_text: str, title: str, url: str = "", extra_meta: Option
         body.append(f"[{block_ts}] " + " ".join(block_lines))
 
     return "\n".join(header) + "\n\n".join(body) + "\n"
+
+
+_WHISPER_MODEL_CACHE: Dict[str, Any] = {}
+
+
+def _get_whisper_model(model_size: str = "small.en") -> Any:
+    """Lazy-load faster-whisper on CUDA float16, falling back to CPU int8 if CUDA/cuDNN fails."""
+    if model_size in _WHISPER_MODEL_CACHE:
+        return _WHISPER_MODEL_CACHE[model_size]
+    from faster_whisper import WhisperModel
+
+    try:
+        model = WhisperModel(model_size, device="cuda", compute_type="float16")
+        _WHISPER_MODEL_CACHE[model_size] = (model, "cuda")
+        return _WHISPER_MODEL_CACHE[model_size]
+    except Exception:
+        model = WhisperModel(model_size, device="cpu", compute_type="int8")
+        _WHISPER_MODEL_CACHE[model_size] = (model, "cpu")
+        return _WHISPER_MODEL_CACHE[model_size]
+
+
+def transcribe_youtube_audio_whisper(
+    video_url: str,
+    title: str,
+    tmpdir: Path,
+    extra_meta: Optional[Dict[str, Any]] = None,
+    model_size: str = "small.en",
+) -> str:
+    """Download YouTube audio into tmpdir, transcribe with faster-whisper, and format with [HH:MM:SS] timestamps."""
+    import yt_dlp
+
+    audio_opts: Dict[str, Any] = {
+        "quiet": True,
+        "no_warnings": True,
+        "format": "bestaudio/best",
+        "outtmpl": str(Path(tmpdir) / "%(id)s_audio.%(ext)s"),
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(audio_opts) as ydl:
+        ydl.download([video_url])
+
+    audio_files = [
+        p
+        for p in Path(tmpdir).iterdir()
+        if p.is_file()
+        and not p.name.lower().endswith((".vtt", ".part", ".ytdl", ".md"))
+        and "_audio." in p.name.lower()
+    ]
+    if not audio_files:
+        return ""
+
+    audio_path = sorted(audio_files, key=lambda p: p.stat().st_size, reverse=True)[0]
+    model, dev = _get_whisper_model(model_size)
+    try:
+        segments, _ = model.transcribe(str(audio_path), language="en", beam_size=1, vad_filter=True)
+        seg_list = list(segments)
+    except Exception:
+        if dev == "cuda":
+            from faster_whisper import WhisperModel
+
+            model = WhisperModel(model_size, device="cpu", compute_type="int8")
+            _WHISPER_MODEL_CACHE[model_size] = (model, "cpu")
+            segments, _ = model.transcribe(str(audio_path), language="en", beam_size=1, vad_filter=True)
+            seg_list = list(segments)
+        else:
+            raise
+
+    body: list[str] = []
+    block_ts = ""
+    block_start_sec = 0
+    block_lines: list[str] = []
+    for seg in seg_list:
+        txt = " ".join((seg.text or "").split())
+        if not txt:
+            continue
+        sec = max(0, int(seg.start or 0))
+        hh, rem = divmod(sec, 3600)
+        mm, ss = divmod(rem, 60)
+        ts_str = f"{hh:02d}:{mm:02d}:{ss:02d}"
+        if not block_lines:
+            block_ts = ts_str
+            block_start_sec = sec
+        block_lines.append(txt)
+        if len(block_lines) >= 6 or (sec - block_start_sec) >= 25:
+            body.append(f"[{block_ts}] " + " ".join(block_lines))
+            block_lines = []
+    if block_lines:
+        body.append(f"[{block_ts}] " + " ".join(block_lines))
+
+    if not body:
+        return ""
+
+    header = [f"# {title}", f"Source: {video_url}", f"TranscriptSource: faster-whisper ({model_size})"]
+    if extra_meta:
+        for k, v in extra_meta.items():
+            if v:
+                header.append(f"{k}: {v}")
+    header.append("")
+    return "\n".join(header) + "\n\n".join(body) + "\n"

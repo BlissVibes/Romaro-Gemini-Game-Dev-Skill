@@ -22,6 +22,7 @@ from yoink_common import (
     atomic_write_text,
     clean_vtt_to_md,
     slugify,
+    transcribe_youtube_audio_whisper,
 )
 
 CHANNEL_URL = "https://www.youtube.com/@GDCFestivalofGaming/videos"
@@ -71,6 +72,8 @@ def main() -> None:
     parser.add_argument("--rebuild-every", type=int, default=75, help="Rebuild FTS5 every N newly saved transcripts (0 = disabled)")
     parser.add_argument("--set-idle-on-finish", action="store_true")
     parser.add_argument("--prescan", action="store_true")
+    parser.add_argument("--no-whisper", action="store_true", help="Disable faster-whisper fallback for captionless videos")
+    parser.add_argument("--whisper-model", type=str, default="small.en", help="faster-whisper model size (default: small.en)")
     args = parser.parse_args()
 
     manifest = ManifestStore()
@@ -152,7 +155,7 @@ def main() -> None:
                 "outtmpl": str(Path(tmpdir) / "%(id)s.%(ext)s"),
             }
             downloaded_ok = False
-            for attempt, backoff in enumerate((20, 45), start=1):
+            for attempt, backoff in enumerate((20, 45, 90), start=1):
                 try:
                     with yt_dlp.YoutubeDL(sub_opts) as ydl:
                         ydl.download([video_url])
@@ -160,8 +163,8 @@ def main() -> None:
                     break
                 except Exception as exc:
                     msg = str(exc)
-                    if "429" in msg and attempt < 2:
-                        telemetry.log("WARN", "gdc_youtube", f"429 rate-limit on {vid} (attempt {attempt}/2); backing off {backoff}s")
+                    if "429" in msg and attempt < 3:
+                        telemetry.log("WARN", "gdc_youtube", f"429 rate-limit on {vid} (attempt {attempt}/3); backing off {backoff}s")
                         telemetry.flush()
                         time.sleep(backoff)
                         continue
@@ -176,19 +179,50 @@ def main() -> None:
                 continue
 
             vtts = list(Path(tmpdir).glob("*.vtt"))
-            if not vtts:
+            md_text = ""
+            used_whisper = False
+            if vtts:
+                vtt_text = vtts[0].read_text(encoding="utf-8", errors="replace")
+                md_text = clean_vtt_to_md(vtt_text, title=title, url=video_url, extra_meta={"VideoID": vid})
+            elif not args.no_whisper:
+                telemetry.update_section("gdc_youtube", current_item=f"[Whisper] {title[:36]}")
+                telemetry.flush()
+                try:
+                    md_text = transcribe_youtube_audio_whisper(
+                        video_url,
+                        title=title,
+                        tmpdir=Path(tmpdir),
+                        extra_meta={"VideoID": vid},
+                        model_size=args.whisper_model,
+                    )
+                    used_whisper = bool(md_text.strip())
+                except Exception as exc:
+                    telemetry.log("WARN", "gdc_youtube", f"Whisper fallback failed for {vid}: {str(exc)[:120]}")
+                    telemetry.flush()
+
+            if not md_text.strip():
                 skips += 1
                 telemetry.update_section("gdc_youtube", skipped_count=skips)
                 telemetry.flush()
                 time.sleep(1.5)
                 continue
 
-            vtt_text = vtts[0].read_text(encoding="utf-8", errors="replace")
-            md_text = clean_vtt_to_md(vtt_text, title=title, url=video_url, extra_meta={"VideoID": vid})
             atomic_write_text(md_dest, md_text)
-            manifest.record(item_id, {"status": "ok", "video_id": vid, "title": title, "file": str(md_dest)})
+            manifest.record(
+                item_id,
+                {
+                    "status": "ok",
+                    "video_id": vid,
+                    "title": title,
+                    "file": str(md_dest),
+                    "transcript_source": f"whisper:{args.whisper_model}" if used_whisper else "vtt",
+                },
+            )
             newly_processed += 1
-            if is_backfill:
+            if used_whisper:
+                count += 1
+                telemetry.log("OK", "gdc_youtube", f"[Whisper] Transcribed {md_dest.name}")
+            elif is_backfill:
                 telemetry.log("OK", "gdc_youtube", f"[Backfill] Upgraded timestamps: {md_dest.name}")
             else:
                 count += 1
@@ -203,7 +237,7 @@ def main() -> None:
                     telemetry.log("WARN", "gdc_youtube", f"Periodic FTS5 rebuild skipped: {exc}")
                     telemetry.flush()
 
-            time.sleep(3.5)
+            time.sleep(4.5)
 
     telemetry.update_section("gdc_youtube", downloaded_count=count, skipped_count=skips, error_count=errs, status="done", current_item="")
     if args.set_idle_on_finish:
