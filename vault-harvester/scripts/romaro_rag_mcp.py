@@ -26,8 +26,9 @@ def romaro_hybrid_search(
     game: str = "",
     expand_context: bool = True,
     use_reranker: bool = True,
+    full_neighbors: bool = False,
 ) -> str:
-    """Search the Romaro Game Design Vault using 4-layer Hybrid RAG (FTS5 + Dense Vectors + RRF + Cross-Encoder Reranker + Parent ±1 Context). Returns passages with exact clickable YouTube timestamp (&t=<s>s) and PDF Page/Slide citations."""
+    """Search the Romaro Game Design Vault using 4-layer Hybrid RAG (FTS5 + Dense Vectors + RRF + Cross-Encoder Reranker + smart-stitched Parent ±1 Context). Returns distinct passages with exact clickable YouTube timestamp (&t=<s>s) and PDF Page/Slide citations."""
     res = _RETRIEVER.search(
         query=query,
         top_k=max(1, min(20, top_k)),
@@ -35,22 +36,21 @@ def romaro_hybrid_search(
         game=game,
         expand_context=expand_context,
         use_reranker=use_reranker,
+        full_neighbors=full_neighbors,
     )
     if not res["hits"]:
         return f"No matches found for '{query}'."
 
     lines = [
-        f"Query: '{query}' | Elapsed: {res['elapsed_ms']} ms | Vectors: {res['vectors_used']} | Reranked: {res['reranker_used']}\n"
+        f"Query: '{query}' | {res['elapsed_ms']} ms | vec={res['vectors_used']} | rerank={res['reranker_used']}"
     ]
     for i, h in enumerate(res["hits"], start=1):
         loc = f" ({h['locator']})" if h["locator"] else ""
         cite = h["cite_url"] or h["path"]
         lines.append(
-            f"[{i}] [{h['bucket']}] {h['title']}{loc}\n"
+            f"[{i}] [{h['bucket']}] {h['title']}{loc} | rrf={h['rrf_score']} vec={h['vec_score']} rerank={h['rerank_score']}\n"
             f"Cite: {cite}\n"
-            f"Scores: rrf={h['rrf_score']} vec={h['vec_score']} rerank={h['rerank_score']}\n"
-            f"Context:\n{h['context']}\n"
-            + "-" * 60
+            f"{h['context']}\n---"
         )
     return "\n".join(lines)
 

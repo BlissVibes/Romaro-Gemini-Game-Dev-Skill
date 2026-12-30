@@ -73,6 +73,7 @@ def main() -> None:
     parser.add_argument("--set-idle-on-finish", action="store_true")
     parser.add_argument("--prescan", action="store_true")
     parser.add_argument("--no-whisper", action="store_true", help="Disable faster-whisper fallback for captionless videos")
+    parser.add_argument("--whisper-only", action="store_true", help="Bypass /api/timedtext completely and transcribe audio directly via GPU faster-whisper")
     parser.add_argument("--whisper-model", type=str, default="", help="faster-whisper model (empty = auto-detect best local model)")
     args = parser.parse_args()
 
@@ -145,62 +146,65 @@ def main() -> None:
 
         video_url = f"https://www.youtube.com/watch?v={vid}"
         with tempfile.TemporaryDirectory() as tmpdir:
-            sub_opts = {
-                "quiet": True,
-                "no_warnings": True,
-                "skip_download": True,
-                "writesubtitles": True,
-                "writeautomaticsub": True,
-                "subtitleslangs": ["en"],
-                "subtitlesformat": "vtt",
-                "sleep_interval_subtitles": 2,
-                "outtmpl": str(Path(tmpdir) / "%(id)s.%(ext)s"),
-            }
-            downloaded_ok = False
-            for attempt, backoff in enumerate((20, 45, 90), start=1):
-                try:
-                    with yt_dlp.YoutubeDL(sub_opts) as ydl:
-                        ydl.download([video_url])
-                    downloaded_ok = True
-                    break
-                except Exception as exc:
-                    msg = str(exc)
-                    if "429" in msg and attempt < 3:
-                        telemetry.log("WARN", "gdc_youtube", f"429 rate-limit on {vid} (attempt {attempt}/3); backing off {backoff}s")
-                        telemetry.flush()
-                        time.sleep(backoff)
-                        continue
-                    errs += 1
-                    telemetry.log("ERR", "gdc_youtube", f"Failed {vid}: {msg[:120]}")
-                    telemetry.update_section("gdc_youtube", error_count=errs)
-                    telemetry.flush()
-                    time.sleep(2.0)
-                    break
-
-            if not downloaded_ok:
-                if "429" in msg:
-                    consecutive_429 += 1
-                    if consecutive_429 >= 3:
-                        telemetry.log(
-                            "WARN",
-                            "gdc_youtube",
-                            "YouTube IP subtitle cooldown active (3 consecutive 429s) — stopping cleanly so cooldown resets. Re-run later to resume.",
-                        )
-                        telemetry.flush()
-                        aborted_429 = True
+            vtts: List[Path] = []
+            if not args.whisper_only:
+                sub_opts = {
+                    "quiet": True,
+                    "no_warnings": True,
+                    "skip_download": True,
+                    "writesubtitles": True,
+                    "writeautomaticsub": True,
+                    "subtitleslangs": ["en"],
+                    "subtitlesformat": "vtt",
+                    "sleep_interval_subtitles": 2,
+                    "outtmpl": str(Path(tmpdir) / "%(id)s.%(ext)s"),
+                }
+                downloaded_ok = False
+                msg = ""
+                for attempt, backoff in enumerate((20, 45, 90), start=1):
+                    try:
+                        with yt_dlp.YoutubeDL(sub_opts) as ydl:
+                            ydl.download([video_url])
+                        downloaded_ok = True
                         break
-                else:
-                    consecutive_429 = 0
-                continue
-            consecutive_429 = 0
+                    except Exception as exc:
+                        msg = str(exc)
+                        if "429" in msg and attempt < 3:
+                            telemetry.log("WARN", "gdc_youtube", f"429 rate-limit on {vid} (attempt {attempt}/3); backing off {backoff}s")
+                            telemetry.flush()
+                            time.sleep(backoff)
+                            continue
+                        errs += 1
+                        telemetry.log("ERR", "gdc_youtube", f"Failed {vid}: {msg[:120]}")
+                        telemetry.update_section("gdc_youtube", error_count=errs)
+                        telemetry.flush()
+                        time.sleep(2.0)
+                        break
 
-            vtts = list(Path(tmpdir).glob("*.vtt"))
+                if not downloaded_ok:
+                    if "429" in msg:
+                        consecutive_429 += 1
+                        if consecutive_429 >= 3:
+                            telemetry.log(
+                                "WARN",
+                                "gdc_youtube",
+                                "YouTube IP subtitle cooldown active (3 consecutive 429s) — stopping cleanly so cooldown resets. Re-run later to resume.",
+                            )
+                            telemetry.flush()
+                            aborted_429 = True
+                            break
+                    else:
+                        consecutive_429 = 0
+                    continue
+                consecutive_429 = 0
+                vtts = list(Path(tmpdir).glob("*.vtt"))
+
             md_text = ""
             used_whisper = False
             if vtts:
                 vtt_text = vtts[0].read_text(encoding="utf-8", errors="replace")
                 md_text = clean_vtt_to_md(vtt_text, title=title, url=video_url, extra_meta={"VideoID": vid})
-            elif not args.no_whisper:
+            elif args.whisper_only or not args.no_whisper:
                 telemetry.update_section("gdc_youtube", current_item=f"[Whisper] {title[:36]}")
                 telemetry.flush()
                 try:
@@ -213,6 +217,8 @@ def main() -> None:
                     )
                     used_whisper = bool(md_text.strip())
                 except Exception as exc:
+                    errs += 1
+                    telemetry.update_section("gdc_youtube", error_count=errs)
                     telemetry.log("WARN", "gdc_youtube", f"Whisper fallback failed for {vid}: {str(exc)[:120]}")
                     telemetry.flush()
 
@@ -231,17 +237,18 @@ def main() -> None:
                     "video_id": vid,
                     "title": title,
                     "file": str(md_dest),
-                    "transcript_source": f"whisper:{args.whisper_model}" if used_whisper else "vtt",
+                    "transcript_source": f"whisper:{args.whisper_model or 'auto'}" if used_whisper else "vtt",
                 },
             )
             newly_processed += 1
-            if used_whisper:
+            if not is_backfill:
                 count += 1
-                telemetry.log("OK", "gdc_youtube", f"[Whisper] Transcribed {md_dest.name}")
+            if used_whisper:
+                tag = "[Whisper+Backfill]" if is_backfill else "[Whisper]"
+                telemetry.log("OK", "gdc_youtube", f"{tag} Transcribed {md_dest.name}")
             elif is_backfill:
                 telemetry.log("OK", "gdc_youtube", f"[Backfill] Upgraded timestamps: {md_dest.name}")
             else:
-                count += 1
                 telemetry.log("OK", "gdc_youtube", f"Saved {md_dest.name}")
             telemetry.update_section("gdc_youtube", downloaded_count=count, skipped_count=skips, error_count=errs)
             telemetry.flush()
@@ -253,7 +260,7 @@ def main() -> None:
                     telemetry.log("WARN", "gdc_youtube", f"Periodic FTS5 rebuild skipped: {exc}")
                     telemetry.flush()
 
-            time.sleep(4.5)
+            time.sleep(1.0 if used_whisper else 4.5)
 
     final_status = "paused_429" if aborted_429 else "done"
     telemetry.update_section("gdc_youtube", downloaded_count=count, skipped_count=skips, error_count=errs, status=final_status, current_item="")

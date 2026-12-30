@@ -1,6 +1,6 @@
 ---
 name: romaro
-description: "Romaro (honoring John Romero): Mandatory game mechanics, class/asymmetric balance, economy, swarm AI, level topology, netcode/feel, and multiplayer systems architecture skill. Activate whenever designing, auditing, balancing, or troubleshooting game mechanics, classes, weapons, enemies/AI swarms, economies, maps, netcode/feel, or multiplayer systems in ANY project."
+description: "Romaro: Mandatory game mechanics, asymmetric balance, economy, swarm AI, level topology, netcode/feel, and multiplayer systems router backed by offline GDC/SIGGRAPH RAG vault. Activate whenever designing, auditing, or balancing game systems."
 ---
 
 # Romaro — Game Mechanics, Balance & Systems Architecture Router
@@ -11,22 +11,22 @@ Never design or balance game systems from gut instinct alone. Follow the **Multi
 
 ---
 
-## Multi-Model Execution Mandate (`Flash -> Helium -> Neon -> Carbon`)
+## Execution Modes (Match Depth to Task — Zero Accuracy Loss)
 
-For any non-trivial game design, balance, or systems architecture task, route the pipeline across specialized model tiers:
-1. **`Flash`** (`Model: "flash"`): Fast parallel research—query `X:\Romaro Database - Game Design Docs\index\romaro_fts.db` (when present), external sister games, GDC/SIGGRAPH archives, and live patches/exploits.
-2. **`Helium`** (`Model: "Gemini Helium (Medium)"`): Assemble raw cross-game mechanics, stats, equations, and failure-mode case studies into structured reference tables without losing concrete numbers.
-3. **`Neon`** (`Model: "Gemini Neon (Medium)"`): Interpret universal systems laws, run *Machinations* / *Lanchester* feedback-loop & snowball audits, and apply the 13-Law + TF2 Anti-Creep gates.
-4. **`Carbon`** (`Model: "Gemini Carbon (Medium)"` or `"Gemini Carbon (High)"`): **Deeply interpret Romaro's laws, volumes, and Neon's audit into concrete, tailored game mechanics, balance math, counter-valves, and GDD architecture for the user's specific game.**
-
-*(For quick 1-question lookups in an existing GDD, read the relevant `./references/` file directly without spawning a full 4-stage pipeline.)*
+- **Full 4-Tier Pipeline (`Flash -> Helium -> Neon -> Carbon`):** Use for major game-system design, full balance audits, new economies/classes, or multi-game synthesis:
+  1. **`Flash`** (`Model: "flash"`): Fast parallel research — query `romaro-rag` / `romaro_fts.db`, external sister games, GDC/SIGGRAPH archives, and live patches/exploits.
+  2. **`Helium`** (`Model: "Gemini Helium (Medium)"`): Assemble raw cross-game mechanics, stats, equations, and failure-mode case studies into structured tables without losing concrete numbers.
+  3. **`Neon`** (`Model: "Gemini Neon (Medium)"`): Interpret universal systems laws, run *Machinations* / *Lanchester* feedback-loop & snowball audits, and apply 13-Law + TF2 Anti-Creep gates.
+  4. **`Carbon`** (`Model: "Gemini Carbon (Medium)"` or `"Gemini Carbon (High)"`): Deeply interpret Romaro's laws, volumes, and Neon's audit into concrete, tailored game mechanics, balance math, counter-valves, and GDD architecture.
+- **Focused Direct Mode (Single-Agent + `romaro-rag`):** Use for focused single-mechanic questions, parameter tuning, quick GDD checks, or single-game vault lookups — call `romaro-rag` MCP (`romaro_hybrid_search` / `romaro_game_catalog`) directly and read only the targeted `./references/` section. Still enforce Primary-Source URL & Timestamp Citations, external sister-game checks when vault coverage is thin, and the 13-Law audit gates.
 
 ---
 
 ## Offline Vault Integration (`X:\Romaro Database - Game Design Docs`)
 
 - **Primary Offline Corpus:** `X:\Romaro Database - Game Design Docs` stores bulk downloaded primary sources (`01_GDC_YouTube_Transcripts\`, `02_SIGGRAPH_RealTimeRendering_SelfShadow\`, `03_Studio_Publications_Valve_Bungie\`, `04_GDC_Vault_Free_Slides\`, `05_ArchiveOrg_GDMag_Proceedings_SIGGRAPH\`) alongside a mirror of Romaro's core canon (`00_Romaro_Core_Canon\`).
-- **Search Before Web-Scraping:** Whenever `X:\Romaro Database - Game Design Docs\index\romaro_fts.db` exists, query it first in `<50 ms` via:
+- **Vault-First Progressive-Read Rule:** Prefer `romaro-rag` MCP (`romaro_hybrid_search` / `romaro_game_catalog`) or targeted grep over reading large 30–50 KB `./references/` files whole unless a full-document audit is explicitly needed. Pass `full_neighbors=True` only when a hit needs wider surrounding transcript/PDF lines.
+- **Search Before Web-Scraping:** Whenever `X:\Romaro Database - Game Design Docs\index\romaro_fts.db` exists, query it first in `<50 ms` via `romaro-rag` MCP or:
   ```powershell
   python "C:\Users\Mark\.gemini\config\skills\romaro\scripts\query_romaro.py" "<fts5 query>" --limit 8
   ```
@@ -43,7 +43,7 @@ For any non-trivial game design, balance, or systems architecture task, route th
 ## Mandatory 5-Step Consultation & Living-Library Protocol
 
 ### Step 1 — Load Relevant Internal Laws & Volumes First (Progressive Disclosure)
-Read **only** the Laws and Volumes matching the current design problem from the Reference Map below—do not bulk-load unrelated files.
+Query `romaro-rag` MCP or grep/read **only** the Laws and Volumes matching the current design problem from the Reference Map below — do not bulk-load unrelated or 30–50 KB files whole unless a full-document audit is needed.
 
 ### Step 2 — Check the ~194-Talk SIGGRAPH & GDC Master Catalog & Offline Vault
 Consult `./references/SIGGRAPH_GDC_ARCHIVE_MASTER_CATALOG.md` to identify verified SIGGRAPH papers, GDC Vault talks, and studio engineering publications covering the exact mechanic. Check `X:\Romaro Database - Game Design Docs` first if indexed; otherwise pull primary material from the indexed open archives (`archive.org`, `advances.realtimerendering.com`, `kesen.realtimerendering.com`, `blog.selfshadow.com/publications/`, `valvesoftware.com/en/publications`, Bungie/Activision/Guerrilla/Riot tech hubs, and GDC Free Vault / YouTube).
@@ -75,6 +75,12 @@ Use **Carbon** to translate the gathered laws, sister-game evidence, and simulat
   [02_LAW_9_TF2_ANTI_ITEM_CREEP.md](./references/02_LAW_9_TF2_ANTI_ITEM_CREEP.md)
 - **Laws 10–13 — Orthogonal Unit Differentiation, Swarm AI, SIGGRAPH Readability, Threat Audio, Zero-Voice Ping, 4-Bracket Balance, Netcode & Lenticular Design:**  
   [03_LAWS_10_TO_13_SIGGRAPH_ROMERO_GDC.md](./references/03_LAWS_10_TO_13_SIGGRAPH_ROMERO_GDC.md)
+- **In-Game Live Debug & Balance Lab Standard (6-Tab Sectioned Tuners, Per-Attack Floating Damage Numbers, 5s DPS):**  
+  [04_IN_GAME_DEBUG_BALANCE_LAB_STANDARD.md](./references/04_IN_GAME_DEBUG_BALANCE_LAB_STANDARD.md)
+- **Roblox Platform Defaults (Open Cloud Autopublish Pipeline, PS5 Remote Play Mobile Touch Controls & Standard R15 Avatar Presets):**  
+  [05_ROBLOX_PLATFORM_DEFAULTS_STANDARD.md](./references/05_ROBLOX_PLATFORM_DEFAULTS_STANDARD.md)
+- **Live Tailscale Asset & Turnaround Review Board Standard (2D Concepts + 3D GLB Models + Playblasts + Hardware Telemetry):**  
+  [06_LIVE_ASSET_REVIEW_SITE_STANDARD.md](./references/06_LIVE_ASSET_REVIEW_SITE_STANDARD.md)
 
 ### Master SIGGRAPH & GDC Archive Directory
 - **~194 Verified SIGGRAPH & GDC Talks + Open Archive Retrieval Guide** (`archive.org` *Game Developer Magazine* 1994–2013, CGDC/GDC Proceedings, SIGGRAPH Course Notes, `advances.realtimerendering.com`, `selfshadow`, `kesen.realtimerendering.com`, studio archives, GDC Free Vault/YouTube):  
@@ -107,7 +113,10 @@ Use **Carbon** to translate the gathered laws, sister-game evidence, and simulat
 | **Maps, Dual-Scale Geometry, Spawns, ARAM vs. Ring** | `00_LAWS_1_TO_6`, `01_LAWS_7_TO_8`, Vol 2, 3, 5, 6 | Laws 3, 6, 7, 8, 10, 12 |
 | **Enemies, Bosses, AI Swarms (50–200), Pacing** | `03_LAWS_10_TO_13`, Vol 2 & Vol 5 | Laws 4, 5, 10 |
 | **Rendering Readability, Telegraphs, Feel, Audio, Netcode** | `03_LAWS_10_TO_13`, Master Catalog, Vol 5 | Laws 5, 11, 13 |
-| **Ping/Comms, Co-op UX, Scoreboards, Live Balance** | `03_LAWS_10_TO_13`, Vol 6 | Laws 2, 12 |
+| **Ping/Comms, Co-op UX, Scoreboards, Live Balance** | `03_LAWS_10_TO_13`, `04_IN_GAME_DEBUG_BALANCE_LAB_STANDARD`, Vol 6 | Laws 2, 12 |
+| **Roblox Builds, Standard Avatars, Autopublish & Touch Controls** | `05_ROBLOX_PLATFORM_DEFAULTS_STANDARD` | Laws 15, 16, 17 |
+| **Concept Art, Turnarounds, 3D GLB/Playblast Review & Feedback Boards** | `06_LIVE_ASSET_REVIEW_SITE_STANDARD` | Law 18 |
+| **3D Mesh Retopology, Poly Budgets, AI-Gen Optimization & Rigging Prep** | **`donatello` (`donny3d`) skill** + **`instant-meshes` MCP** | Laws 11, 17 |
 
 ---
 
@@ -122,4 +131,15 @@ Verify every proposed mechanic, class, item, map, or economy against these **7 N
 6. **Netcode & Agency Friction (Laws 9, 11, 13):** Are clutch escapes eaten by Favor-the-Shooter without Defensive Escape Overrides or a 150–200 ms rewind clamp? Do ranged hard stuns/hitscan snares strip movement agency?
 7. **Solo-Queue Comms & Fun-vs-Optimal Misalignment (Laws 12, 13):** Does teamwork require voice chat instead of a 1-button contextual ping + shared rewards? Is passive camping higher-EV than kinetic play (*Rosewater Lesson #13*)?
 
-**Output Standard:** Always deliver (1) concrete numeric/structural parameters, (2) explicit counter-valves for every power spike, (3) an isolated crucible playtest gate before macro rollout, and (4) any newly persisted dossier path under `./references/dossiers/`.
+8. **Live Sectioned Rapid-Tuning Debug Lab & Preset Logging (Law 14):** Does every playable prototype or crucible ship a collapsible, **6-tab sectioned-off** in-game **Debug Lab** exposing every granular parameter the designer/player might need — **(1) Arena & Lighting**, **(2) Movement & Recharge Timers**, **(3) Attacks & Exact Damage Numbers** (+ per-attack floating damage numbers), **(4) Camera & Device Feel**, **(5) Rules, Sandbox & AI**, and **(6) Presets & Console Logger** (`Save Full Preset & Log`, `Reset Tab`, `Reset All`)?
+9. **Roblox Autopublish Pipeline (Law 15):** Does every Roblox project ship `.roblox-publish.json`, `scripts/publish.ps1`, and `.gitignore` wired to `C:\Users\Mark\.gemini\config\skills\romaro\scripts\roblox_autopublish.py`, and auto-publish after verified edits once `universeId`/`placeId` and API key are configured (unless user opts out)?
+10. **PS5 Remote Play Mobile Touch Default (Law 16):** Does any real-time 3D movement + action Roblox game include the PS5 Remote Play floating-stick + DualSense IAS `UIButton` overlay (with `PreferredInput == Touch` pass-through in `isPointerOverPanels()`), or did we ask the user early if the genre is hybrid/ambiguous or they stated they are targeting mobile?
+11. **Roblox Standard Avatar Presets, Cosmetics Carryover & Custom Rigged Mech PBR (Law 17):** Do humanoid players, teammates, heroes, and NPCs use standard Roblox **R15 `Humanoid`** character rigs (`CreateHumanoidModelFromDescriptionAsync` / `GetHumanoidDescriptionFromUserIdAsync`) with classic square blocky default proportions, preserving player cosmetics? For custom rigged mechs/vehicles, are cockpits left empty at 1:1 R15 harness scale and exported as deform-only FBX + rigid bone-grouped meshes + 2K UV-baked `SurfaceAppearance` PBR maps (zero texture sliding)?
+12. **Live 2D + 3D + Playblast Asset Review Board (Law 18):** When generating 2D concepts/turnarounds, Blender renders, `.glb` 3D assets, or `.mp4` EEVEE animation playblasts, is `templates/review_site/` (or `templates/review_board/`) deployed on a free Tailscale-accessible port at default `max-w-7xl` 3-column scale with `gallery_manifest.json` (`"type": "model"` / `"type": "video"`), `render_queue.json` updates, and triple-redundant `review_notes.json` persistence?
+
+---
+
+- **3D Mesh Retopology & Performance Budget Default (`instant-meshes` -> `donatello`):** When optimizing AI-generated (`TRELLIS.2` / `Hunyuan3D-2mv`), sculpted, or scanned meshes for **game-ready silhouettes, deformation/rigging, or platform triangle budgets** (e.g., Roblox/mobile/swarm units), route through the **`donatello` (`donny3d`)** skill and **`instant-meshes` MCP** for curvature-aligned quad-dominant retopology, then bake high-poly detail into Normal/PBR maps (`SurfaceAppearance` / glTF). Use Blender `Decimate` only for static background props / far LODs; never run `instant-meshes` on clean procedural/CAD hard-surface kits or use `Voxel Remesh` as final game topology.
+- **Playable Prototype & Platform Specs:** Full 6-tab Debug Lab spec lives in [04_IN_GAME_DEBUG_BALANCE_LAB_STANDARD.md](./references/04_IN_GAME_DEBUG_BALANCE_LAB_STANDARD.md); full Roblox autopublish, PS5 Remote Play touch, and R15 avatar defaults live in [05_ROBLOX_PLATFORM_DEFAULTS_STANDARD.md](./references/05_ROBLOX_PLATFORM_DEFAULTS_STANDARD.md).
+
+**Output Standard:** Always deliver (1) concrete numeric/structural parameters, (2) explicit counter-valves for every power spike, (3) an isolated crucible playtest gate before macro rollout, (4) any newly persisted dossier path under `./references/dossiers/`, (5) a live **Rapid-Tuning Debug Lab** in any playable prototype, (6) for Roblox projects, autopublish wiring + PS5 touch default + standard blocky R15 avatar presets & cosmetics carryover, and (7) for visual/3D asset workflows, the Law 18 live Tailscale review board.

@@ -11,6 +11,11 @@ It combines:
 
 ## Quickstart (Turnkey Install)
 
+### Antigravity Plugin (Local or Cloud)
+```bash
+agy plugin install https://github.com/BlissVibes/Romaro-Gemini-Game-Dev-Skill
+```
+
 ### Windows (PowerShell)
 ```powershell
 git clone https://github.com/BlissVibes/Romaro-Gemini-Game-Dev-Skill.git

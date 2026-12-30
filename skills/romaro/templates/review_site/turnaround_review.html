@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project — Asset &amp; Turnaround Review</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <!-- Open-source <model-viewer> for live .glb/.gltf orbiting & 3D surface pins -->
+  <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #111317;
+      --content: #151820;
+      --card: #1a1d24;
+      --foreground: #e8ecf1;
+      --muted-foreground: #96a0ad;
+      --border: #2c313c;
+      --primary: #f97316;
+      --primary-foreground: #111317;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --error: #ef4444;
+    }
+    html, body { background: var(--background); color: var(--foreground); margin: 0; font-family: system-ui, -apple-system, sans-serif; }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    model-viewer { width: 100%; height: 100%; background: radial-gradient(circle at 50% 45%, #232834, #111317); }
+    .pin-dot {
+      position: absolute; transform: translate(-50%, -50%);
+      width: 22px; height: 22px; border-radius: 9999px;
+      background: var(--error); color: #fff; font-size: 11px; font-weight: 700;
+      display: flex; align-items: center; justify-content: center;
+      border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.6); pointer-events: none;
+    }
+    .hotspot-3d {
+      width: 22px; height: 22px; border-radius: 9999px;
+      background: var(--error); color: #fff; font-size: 11px; font-weight: 700;
+      border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.6);
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Sticky Header -->
+  <header class="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur">
+    <div class="max-w-[1600px] mx-auto px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="px-2 py-0.5 rounded text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">ASSET REVIEW</span>
+        <h1 id="projectHeading" class="text-sm font-bold truncate">Project — Asset &amp; Turnaround Board</h1>
+        <span id="diskSaveBadge" class="px-2 py-0.5 rounded text-xs border border-[var(--border)] text-[var(--muted-foreground)] tabular-nums">Local</span>
+      </div>
+      <div id="headerActions" class="flex items-center gap-2 text-xs flex-wrap">
+        <span id="extraLinksSlot" class="flex items-center gap-2"></span>
+        <button id="refreshAssetsBtn" class="px-2.5 py-1 rounded border border-[var(--border)] hover:border-[var(--primary)] bg-[var(--background)] cursor-pointer">↻ Refresh Assets</button>
+        <button id="copyAllFeedbackBtn" class="px-3 py-1 rounded font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Copy Feedback</button>
+      </div>
+    </div>
+
+    <!-- Live System Monitor & Render Queue Bar -->
+    <div id="sysMonitorBar" class="border-t border-[var(--border)] bg-[var(--content)] px-4 py-1.5 text-xs">
+      <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+          <span class="inline-flex items-center gap-1.5 font-semibold">
+            <span id="gpuDot" class="w-2.5 h-2.5 rounded-full" style="background: var(--success);"></span>
+            <span id="gpuName">GPU: Checking...</span>
+          </span>
+          <span id="gpuStats" class="text-[var(--muted-foreground)]">--% · --/-- MB</span>
+          <span id="gpuTemp" class="font-semibold">Temp: N/A</span>
+          <span class="text-[var(--border)]">|</span>
+          <span id="cpuStats" class="text-[var(--muted-foreground)]">CPU: --%</span>
+          <span id="cpuTemp" class="font-semibold">Temp: N/A</span>
+          <span id="ramStats" class="text-[var(--muted-foreground)]">RAM: --/-- GB</span>
+        </div>
+        <button id="renderQueueStatus" class="text-xs font-mono text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer">Queue: Idle</button>
+      </div>
+      <div id="renderQueueList" class="max-w-[1600px] mx-auto mt-1.5 pt-1.5 border-t border-[var(--border)] hidden space-y-1 font-mono text-xs"></div>
+    </div>
+  </header>
+
+  <!-- Filter & Category Bar -->
+  <main class="max-w-[1600px] mx-auto px-4 py-4 space-y-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div id="categoryTabs" class="flex flex-wrap gap-1.5 text-xs"></div>
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] cursor-pointer">
+          <input id="groupVersionsToggle" type="checkbox" checked class="accent-[var(--primary)]" />
+          <span>Group Versions</span>
+        </label>
+        <select id="statusFilter" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]">
+          <option value="all">All Active (hide old)</option>
+          <option value="pending">Pending</option>
+          <option value="approved">Approved</option>
+          <option value="revision">Needs Revision</option>
+          <option value="pinned">Pinned / Noted</option>
+          <option value="superseded">Superseded / Old</option>
+        </select>
+        <span id="countBadge" class="text-[var(--muted-foreground)] tabular-nums">0 objects</span>
+      </div>
+    </div>
+
+    <!-- Asset Grid -->
+    <div id="assetGrid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+    <div id="emptyState" class="hidden rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center space-y-2">
+      <div class="text-sm font-semibold">No assets matching filter / <code>gallery_manifest.json</code></div>
+      <div class="text-xs text-[var(--muted-foreground)] max-w-xl mx-auto">
+        Drop PNG/JPG/WEBP turnarounds or <code>.glb</code>/<code>.gltf</code> 3D models into <code>review/gallery_assets/</code> and prepend an entry to <code>review/gallery_manifest.json</code> using <code>"src"</code> and a matching <code>"category"</code>. Hit <b>↻ Refresh Assets</b> — zero HTML rebuild required.
+      </div>
+    </div>
+  </main>
+
+  <!-- Interactive Lightbox (2D Pin Stage + 3D GLB Hotspot Stage) -->
+  <div id="lightbox" class="fixed inset-0 z-50 hidden bg-black/90 flex flex-col">
+    <div class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="font-bold truncate max-w-md" id="lbTitle">Asset</div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <a id="lbOpenRaw" href="#" target="_blank" rel="noopener" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] no-underline text-[var(--foreground)]">Full Res ↗</a>
+        <button id="lbCopyImgBtn" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">Copy Image</button>
+        <button id="lbCopyFeedbackBtn" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] cursor-pointer">Copy Feedback</button>
+        <button id="lbPinModeBtn" class="px-2.5 py-1 rounded font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Pin Mode: ON</button>
+        <button id="lbPrevBtn" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] cursor-pointer">Prev</button>
+        <button id="lbNextBtn" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] cursor-pointer">Next</button>
+        <button id="lbCloseBtn" class="px-2.5 py-1 rounded font-semibold border border-[var(--border)] bg-[var(--background)] cursor-pointer">Done</button>
+      </div>
+    </div>
+
+    <div class="flex-1 min-h-0 flex items-center justify-center p-4 overflow-hidden">
+      <div id="pinStage" class="relative max-w-full max-h-full inline-block cursor-crosshair">
+        <img id="lbImg" src="" alt="" class="max-h-[68vh] max-w-full object-contain rounded border border-[var(--border)] block" />
+        <div id="lbPinsOverlay" class="absolute inset-0 pointer-events-none"></div>
+      </div>
+      <div id="modelStage" class="hidden w-full h-[68vh] max-w-5xl rounded border border-[var(--border)] overflow-hidden relative">
+        <model-viewer id="lbModel" camera-controls touch-action="pan-y" shadow-intensity="1" exposure="1.05" auto-rotate-delay="99999"></model-viewer>
+      </div>
+    </div>
+
+    <div class="shrink-0 bg-[var(--card)] border-t border-[var(--border)] px-4 py-3 max-h-[24vh] overflow-y-auto">
+      <div class="max-w-5xl mx-auto space-y-2">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold">Spatial Pins (Click image or 3D model surface when Pin Mode is ON)</span>
+          <span id="lbPinHint" class="text-[var(--muted-foreground)]">Esc to close</span>
+        </div>
+        <div id="pinList" class="space-y-1.5"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Global Feedback Summary Modal -->
+  <div id="summaryModal" class="fixed inset-0 z-50 hidden bg-black/75 flex items-center justify-center p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl max-w-2xl w-full p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-bold">Formatted Review Feedback</h2>
+        <button id="closeSummaryBtn" class="px-2 py-0.5 text-xs border border-[var(--border)] rounded cursor-pointer">Close</button>
+      </div>
+      <textarea id="summaryTextarea" readonly rows="12" class="w-full p-2.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs font-mono"></textarea>
+      <div class="flex justify-end gap-2 text-xs">
+        <button id="copySummaryModalBtn" class="px-3 py-1.5 rounded font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] cursor-pointer">Copy to Clipboard</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // PROJECT CONFIG — Edit only this block when porting to a new game project!
+    // =========================================================================
+    const PROJECT_TITLE = "Project";
+    const STORAGE_KEY = "project_asset_review_v1";
+    const CATEGORIES = [
+      { id: "all", label: "All" },
+      { id: "concepts", label: "Concepts & Turnarounds" },
+      { id: "characters", label: "Characters & Rigs" },
+      { id: "environments", label: "Maps & Environments" },
+      { id: "ui", label: "UI & HUD" }
+    ];
+    const EXTRA_LINKS = [
+      // { label: "Balance Map ↗", href: "/balance_map.html" }
+    ];
+
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    let assets = [];
+    let reviews = {};
+    let activeCategory = "all";
+    let statusFilter = "all";
+    let groupVersions = true;
+    let selectedVersionByGroup = {};
+    let currentLightboxId = null;
+    let pinMode = true;
+    let saveTimers = {};
+
+    function isModelAsset(asset) {
+      if (!asset) return false;
+      if ((asset.type || "").toLowerCase() === "model") return true;
+      const src = (asset.src || "").toLowerCase();
+      return src.endsWith(".glb") || src.endsWith(".gltf");
+    }
+
+    function getAssetGroupKey(asset) {
+      const id = String(asset.id || "").toLowerCase();
+      return id.replace(/[-_](v\d+.*)$/i, "");
+    }
+
+    function getVersionLabel(asset) {
+      const m = String(asset.id || "").match(/[-_](v\d+.*)$/i);
+      return m ? m[1] : "base";
+    }
+
+    function getReview(asset) {
+      return reviews[asset.id] || {
+        status: (asset.defaultStatus || "pending").toLowerCase(),
+        userNote: "",
+        pins: [],
+        updatedAt: ""
+      };
+    }
+
+    function setDiskBadge(text, colorVar) {
+      const el = document.getElementById("diskSaveBadge");
+      el.textContent = text;
+      el.style.color = colorVar || "var(--muted-foreground)";
+      el.style.borderColor = colorVar || "var(--border)";
+    }
+
+    function saveLocal() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(reviews)); } catch (_) {}
+    }
+
+    async function patchReviewToDisk(assetId, partial) {
+      reviews[assetId] = { ...getReview(assets.find(a => a.id === assetId) || { id: assetId }), ...partial, updatedAt: new Date().toISOString() };
+      saveLocal();
+      setDiskBadge("Saving...", "var(--warning)");
+      try {
+        const res = await fetch("/api/reviews", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ [assetId]: partial })
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        setDiskBadge("Saved to Disk ✓", "var(--success)");
+      } catch (_) {
+        setDiskBadge("Offline (Local)", "var(--error)");
+      }
+    }
+
+    async function loadLiveManifest() {
+      try {
+        const res = await fetch("/api/assets", { cache: "no-store" });
+        const data = await res.json();
+        assets = Array.isArray(data) ? data : [];
+      } catch (_) {
+        assets = [];
+      }
+    }
+
+    async function hydrateFromDisk() {
+      let local = {};
+      try { local = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch (_) {}
+      try {
+        const res = await fetch("/api/reviews", { cache: "no-store" });
+        const disk = await res.json();
+        reviews = (disk && typeof disk === "object") ? disk : {};
+        const rescued = {};
+        for (const [id, loc] of Object.entries(local)) {
+          if (!reviews[id] && loc && ((loc.status || "pending").toLowerCase() !== "pending" || loc.userNote || (loc.pins && loc.pins.length))) {
+            reviews[id] = loc;
+            rescued[id] = loc;
+          }
+        }
+        if (Object.keys(rescued).length) {
+          await fetch("/api/reviews", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(rescued)
+          });
+        }
+        saveLocal();
+        setDiskBadge("Saved to Disk ✓", "var(--success)");
+      } catch (_) {
+        reviews = local;
+        setDiskBadge("Offline (Local)", "var(--error)");
+      }
+    }
+
+    function tempColor(c) {
+      if (c === null || c === undefined) return "var(--muted-foreground)";
+      if (c < 70) return "var(--success)";
+      if (c < 82) return "var(--warning)";
+      return "var(--error)";
+    }
+
+    async function pollTelemetry() {
+      try {
+        const res = await fetch("/api/telemetry", { cache: "no-store" });
+        const t = await res.json();
+        const g = t.gpu || {};
+        const c = t.cpu || {};
+        const q = t.queue || {};
+        const busy = (g.util || 0) > 15 || (t.activeProcs || []).length > 0 || !!q.active;
+        document.getElementById("gpuDot").style.background = busy ? "var(--warning)" : "var(--success)";
+        document.getElementById("gpuName").textContent = g.name || "GPU";
+        document.getElementById("gpuStats").textContent = `${g.util ?? 0}% · ${g.vramUsedMB ?? 0}/${g.vramTotalMB ?? 0} MB`;
+        const gt = document.getElementById("gpuTemp");
+        gt.textContent = g.tempC != null ? `GPU ${g.tempC}°C` : "GPU N/A";
+        gt.style.color = tempColor(g.tempC);
+        document.getElementById("cpuStats").textContent = `CPU ${c.util ?? 0}%`;
+        const ct = document.getElementById("cpuTemp");
+        ct.textContent = c.tempC != null ? `CPU ${c.tempC}°C` : "CPU N/A";
+        ct.style.color = tempColor(c.tempC);
+        document.getElementById("ramStats").textContent = `RAM ${c.ramUsedGB ?? 0}/${c.ramTotalGB ?? 0} GB`;
+
+        const qBtn = document.getElementById("renderQueueStatus");
+        const qLen = (q.queued || []).length;
+        if (q.active) {
+          qBtn.textContent = `Rendering: ${q.active} (${qLen} queued)`;
+          qBtn.style.color = "var(--warning)";
+        } else if ((t.activeProcs || []).length) {
+          qBtn.textContent = `Active: ${t.activeProcs.join(", ")}`;
+          qBtn.style.color = "var(--warning)";
+        } else {
+          qBtn.textContent = "Queue: Idle";
+          qBtn.style.color = "var(--muted-foreground)";
+        }
+
+        const ql = document.getElementById("renderQueueList");
+        const rows = [];
+        if (q.active) rows.push(`<div style="color: var(--warning);">▶ ACTIVE: ${q.active}</div>`);
+        (q.queued || []).forEach(item => rows.push(`<div class="text-[var(--muted-foreground)]">⏳ QUEUED: ${item}</div>`));
+        (q.completed || []).slice(-3).reverse().forEach(item => rows.push(`<div style="color: var(--success);">✓ DONE: ${item}</div>`));
+        ql.innerHTML = rows.join("") || `<div class="text-[var(--muted-foreground)]">No jobs in render_queue.json</div>`;
+      } catch (_) {}
+    }
+
+    function statusBadgeHtml(status) {
+      const s = (status || "pending").toLowerCase();
+      if (s === "approved") return `<span class="px-2 py-0.5 rounded text-xs font-bold" style="background: var(--success); color: #0b0f17;">Approved</span>`;
+      if (s === "revision") return `<span class="px-2 py-0.5 rounded text-xs font-bold" style="background: var(--error); color: #fff;">Revise</span>`;
+      if (s === "superseded") return `<span class="px-2 py-0.5 rounded text-xs font-bold border border-[var(--border)] text-[var(--muted-foreground)]">Old</span>`;
+      return `<span class="px-2 py-0.5 rounded text-xs font-bold border border-[var(--border)] text-[var(--muted-foreground)]">Pending</span>`;
+    }
+
+    function formatFeedbackForAsset(asset) {
+      const r = getReview(asset);
+      const lines = [`[${(r.status || "pending").toUpperCase()}] ${asset.title} (${asset.id})`];
+      if (r.userNote && r.userNote.trim()) lines.push(`  Note: ${r.userNote.trim()}`);
+      (r.pins || []).forEach((p, idx) => {
+        if (p.pos3d) lines.push(`  Pin #${idx + 1} (3D ${p.pos3d}): ${p.text || ""}`);
+        else lines.push(`  Pin #${idx + 1} @ (${p.x}%, ${p.y}%): ${p.text || ""}`);
+      });
+      return lines.join("\n");
+    }
+
+    function buildGlobalFeedback() {
+      const items = assets.filter(a => {
+        const r = getReview(a);
+        const defStatus = (a.defaultStatus || "pending").toLowerCase();
+        return (r.status || "pending").toLowerCase() !== defStatus || (r.userNote && r.userNote.trim()) || (r.pins && r.pins.length);
+      });
+      if (!items.length) return `${PROJECT_TITLE} — Marked Feedback:\n\n(No changes or pins recorded yet.)`;
+      return `${PROJECT_TITLE} — Marked Feedback:\n\n` + items.map(formatFeedbackForAsset).join("\n\n");
+    }
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      if (btn) {
+        const prev = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => { btn.textContent = prev; }, 1200);
+      }
+    }
+
+    async function copyImageToClipboard(src, btn) {
+      try {
+        const resp = await fetch(src);
+        const blob = await resp.blob();
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([new ClipboardItem({ [blob.type || "image/png"]: blob })]);
+          if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = "Copied ✓";
+            setTimeout(() => { btn.textContent = prev; }, 1200);
+          }
+          return;
+        }
+      } catch (_) {}
+      // Tier 2: contentEditable + execCommand('copy') fallback for plain HTTP Tailscale/LAN
+      try {
+        const div = document.createElement("div");
+        div.contentEditable = "true";
+        div.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0;";
+        const img = document.createElement("img");
+        img.src = new URL(src, location.href).href;
+        div.appendChild(img);
+        document.body.appendChild(div);
+        const range = document.createRange();
+        range.selectNodeContents(div);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        const ok = document.execCommand("copy");
+        sel.removeAllRanges();
+        document.body.removeChild(div);
+        if (ok) {
+          if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = "Copied ✓";
+            setTimeout(() => { btn.textContent = prev; }, 1200);
+          }
+          return;
+        }
+      } catch (_) {}
+      // Tier 3: direct download fallback
+      const a = document.createElement("a");
+      a.href = src;
+      a.download = src.split("/").pop() || "asset.png";
+      a.click();
+    }
+
+    function getFilteredAssets() {
+      const catLow = activeCategory.toLowerCase();
+      const stLow = statusFilter.toLowerCase();
+      return assets.filter(a => {
+        if (catLow !== "all" && (a.category || "").toLowerCase() !== catLow) return false;
+        const r = getReview(a);
+        const st = (r.status || "pending").toLowerCase();
+        if (stLow === "all") return st !== "superseded";
+        if (stLow === "pinned") return (r.pins && r.pins.length > 0) || Boolean((r.userNote || "").trim());
+        return st === stLow;
+      });
+    }
+
+    function renderCategoryTabs() {
+      const wrap = document.getElementById("categoryTabs");
+      wrap.innerHTML = CATEGORIES.map(cat => {
+        const catId = cat.id.toLowerCase();
+        const count = assets.filter(a => catId === "all" || (a.category || "").toLowerCase() === catId).length;
+        const active = activeCategory.toLowerCase() === catId;
+        return `<button data-cat="${catId}" class="cat-btn px-3 py-1 rounded border font-medium cursor-pointer ${active ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]" : "bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]"}">${cat.label} <span class="opacity-75 tabular-nums">(${count})</span></button>`;
+      }).join("");
+      wrap.querySelectorAll(".cat-btn").forEach(b => b.addEventListener("click", () => { activeCategory = b.dataset.cat; render(); }));
+    }
+
+    function render() {
+      renderCategoryTabs();
+      const filtered = getFilteredAssets();
+      const grid = document.getElementById("assetGrid");
+      const empty = document.getElementById("emptyState");
+
+      let displayEntries = [];
+      if (groupVersions) {
+        const groups = new Map();
+        filtered.forEach(a => {
+          const key = getAssetGroupKey(a);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(a);
+        });
+        for (const [key, list] of groups.entries()) {
+          const chosenId = selectedVersionByGroup[key];
+          const chosen = list.find(x => x.id === chosenId) || list[0];
+          displayEntries.push({ asset: chosen, versions: list, groupKey: key });
+        }
+        document.getElementById("countBadge").textContent = `${displayEntries.length} objects (${filtered.length} versions)`;
+      } else {
+        displayEntries = filtered.map(a => ({ asset: a, versions: [a], groupKey: a.id }));
+        document.getElementById("countBadge").textContent = `${filtered.length} items`;
+      }
+
+      if (!displayEntries.length) {
+        grid.innerHTML = "";
+        empty.classList.remove("hidden");
+        return;
+      }
+      empty.classList.add("hidden");
+
+      grid.innerHTML = displayEntries.map(({ asset, versions, groupKey }) => {
+        const r = getReview(asset);
+        const is3d = isModelAsset(asset);
+        const pinsOverlay = (!is3d ? (r.pins || []) : []).map((p, i) => `<span class="pin-dot" style="left:${p.x}%; top:${p.y}%;">${i + 1}</span>`).join("");
+        const verDropdown = versions.length > 1
+          ? `<select data-group="${groupKey}" class="ver-select px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--background)] text-xs">${versions.map(v => `<option value="${v.id}" ${v.id === asset.id ? "selected" : ""}>Version: ${getVersionLabel(v)}</option>`).join("")}</select>`
+          : "";
+        return `
+          <article class="rounded-xl border border-[var(--border)] bg-[var(--card)] overflow-hidden flex flex-col">
+            <div data-open="${asset.id}" class="open-lb relative aspect-video bg-[#0d1016] cursor-pointer overflow-hidden">
+              ${is3d
+                ? `<model-viewer src="${asset.src}" camera-controls interaction-prompt="none" shadow-intensity="0.8"></model-viewer>`
+                : `<img loading="lazy" src="${asset.src}" alt="${asset.title}" class="w-full h-full object-contain" />${pinsOverlay}`
+              }
+              <span class="absolute top-2 left-2 px-2 py-0.5 rounded text-xs font-bold bg-black/75 text-white">${asset.tag || (is3d ? "3D GLB" : "IMG")}</span>
+              <span class="absolute bottom-2 right-2 px-2 py-0.5 rounded text-xs font-semibold bg-black/75 text-white">${(r.pins || []).length ? `${r.pins.length} pin(s)` : (is3d ? "Orbit / Pin 3D" : "Tap to Pin")}</span>
+            </div>
+            <div class="p-3 flex-1 flex flex-col gap-2">
+              <div class="flex items-start justify-between gap-2">
+                <div class="text-sm font-bold leading-snug">${asset.title}</div>
+                ${statusBadgeHtml(r.status)}
+              </div>
+              ${verDropdown}
+              ${asset.notes ? `<div class="text-xs text-[var(--muted-foreground)]">${asset.notes}</div>` : ""}
+              <textarea data-note-id="${asset.id}" rows="2" placeholder="General note for this version..." class="note-box w-full p-2 rounded border border-[var(--border)] bg-[var(--background)] text-xs">${r.userNote || ""}</textarea>
+              <div class="mt-auto pt-1 flex flex-wrap gap-1.5 text-xs">
+                <button data-act="approved" data-id="${asset.id}" class="act-btn px-2.5 py-1 rounded font-semibold border border-[var(--border)] hover:border-[var(--success)] cursor-pointer" style="color: var(--success);">Approve</button>
+                <button data-act="revision" data-id="${asset.id}" class="act-btn px-2.5 py-1 rounded font-semibold border border-[var(--border)] hover:border-[var(--error)] cursor-pointer" style="color: var(--error);">Revise</button>
+                ${!is3d ? `<button data-copy-img="${asset.src}" class="copy-img-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] cursor-pointer">Copy</button>` : ""}
+                <button data-copy-fb="${asset.id}" class="copy-fb-btn px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] cursor-pointer">Feedback</button>
+                <button data-act="pending" data-id="${asset.id}" class="act-btn px-2 py-1 rounded border border-[var(--border)] text-[var(--muted-foreground)] cursor-pointer">Reset</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+
+      grid.querySelectorAll(".open-lb").forEach(el => el.addEventListener("click", (ev) => {
+        if (ev.target.tagName.toLowerCase() === "model-viewer") return;
+        openLightbox(el.dataset.open);
+      }));
+      grid.querySelectorAll(".ver-select").forEach(sel => sel.addEventListener("change", () => {
+        selectedVersionByGroup[sel.dataset.group] = sel.value;
+        render();
+      }));
+      grid.querySelectorAll(".act-btn").forEach(btn => btn.addEventListener("click", async () => {
+        await patchReviewToDisk(btn.dataset.id, { status: btn.dataset.act });
+        render();
+      }));
+      grid.querySelectorAll(".copy-img-btn").forEach(btn => btn.addEventListener("click", () => copyImageToClipboard(btn.dataset.copyImg, btn)));
+      grid.querySelectorAll(".copy-fb-btn").forEach(btn => btn.addEventListener("click", () => {
+        const a = assets.find(x => x.id === btn.dataset.copyFb);
+        if (a) copyText(`${PROJECT_TITLE} — Marked Feedback:\n\n${formatFeedbackForAsset(a)}`, btn);
+      }));
+      grid.querySelectorAll(".note-box").forEach(ta => ta.addEventListener("input", () => {
+        const id = ta.dataset.noteId;
+        clearTimeout(saveTimers[id]);
+        saveTimers[id] = setTimeout(() => patchReviewToDisk(id, { userNote: ta.value }), 250);
+      }));
+    }
+
+    function openLightbox(assetId) {
+      const asset = assets.find(a => a.id === assetId);
+      if (!asset) return;
+      currentLightboxId = assetId;
+      document.getElementById("lbTitle").textContent = asset.title;
+      document.getElementById("lbOpenRaw").href = asset.src;
+      const is3d = isModelAsset(asset);
+      document.getElementById("pinStage").classList.toggle("hidden", is3d);
+      document.getElementById("modelStage").classList.toggle("hidden", !is3d);
+      document.getElementById("lbCopyImgBtn").classList.toggle("hidden", is3d);
+      if (is3d) {
+        const mv = document.getElementById("lbModel");
+        mv.src = asset.src;
+      } else {
+        document.getElementById("lbImg").src = asset.src;
+      }
+      renderLightboxPins();
+      document.getElementById("lightbox").classList.remove("hidden");
+    }
+
+    function renderLightboxPins() {
+      const asset = assets.find(a => a.id === currentLightboxId);
+      if (!asset) return;
+      const r = getReview(asset);
+      const pins = r.pins || [];
+      const is3d = isModelAsset(asset);
+
+      if (is3d) {
+        const mv = document.getElementById("lbModel");
+        mv.querySelectorAll(".hotspot-3d").forEach(el => el.remove());
+        pins.forEach((p, idx) => {
+          if (!p.pos3d) return;
+          const b = document.createElement("button");
+          b.slot = `hotspot-${idx + 1}`;
+          b.dataset.position = p.pos3d;
+          if (p.norm3d) b.dataset.normal = p.norm3d;
+          b.className = "hotspot-3d";
+          b.textContent = String(idx + 1);
+          mv.appendChild(b);
+        });
+      } else {
+        document.getElementById("lbPinsOverlay").innerHTML = pins.map((p, idx) => `<span class="pin-dot" style="left:${p.x}%; top:${p.y}%;">${idx + 1}</span>`).join("");
+      }
+
+      const list = document.getElementById("pinList");
+      list.innerHTML = pins.map((p, idx) => `
+        <div class="flex items-center gap-2 text-xs">
+          <span class="shrink-0 w-5 h-5 rounded-full font-bold flex items-center justify-center text-white" style="background: var(--error);">${idx + 1}</span>
+          <span class="shrink-0 font-mono text-[var(--muted-foreground)]">${p.pos3d ? "3D" : `(${p.x}%, ${p.y}%)`}</span>
+          <input data-pin-idx="${idx}" value="${(p.text || "").replace(/"/g, "&quot;")}" placeholder="Describe revision here..." class="pin-input flex-1 px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)]" />
+          <button data-del-pin="${idx}" class="del-pin-btn px-2 py-1 rounded border border-[var(--border)] text-[var(--error)] cursor-pointer">Del</button>
+        </div>
+      `).join("") || `<div class="text-xs text-[var(--muted-foreground)]">No pins yet.</div>`;
+
+      list.querySelectorAll(".pin-input").forEach(inp => inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.pinIdx);
+        const nextPins = [...(getReview(asset).pins || [])];
+        nextPins[idx] = { ...nextPins[idx], text: inp.value };
+        patchReviewToDisk(asset.id, { pins: nextPins });
+      }));
+      list.querySelectorAll(".del-pin-btn").forEach(btn => btn.addEventListener("click", async () => {
+        const idx = Number(btn.dataset.delPin);
+        const nextPins = [...(getReview(asset).pins || [])];
+        nextPins.splice(idx, 1);
+        await patchReviewToDisk(asset.id, { pins: nextPins });
+        renderLightboxPins();
+      }));
+    }
+
+    document.getElementById("lbImg").addEventListener("click", async (ev) => {
+      if (!pinMode || !currentLightboxId) return;
+      const rect = ev.target.getBoundingClientRect();
+      const x = Math.round(((ev.clientX - rect.left) / rect.width) * 100);
+      const y = Math.round(((ev.clientY - rect.top) / rect.height) * 100);
+      const asset = assets.find(a => a.id === currentLightboxId);
+      const r = getReview(asset);
+      const nextPins = [...(r.pins || []), { x, y, text: "" }];
+      const nextStatus = (r.status || "pending").toLowerCase() === "pending" ? "revision" : r.status;
+      await patchReviewToDisk(asset.id, { pins: nextPins, status: nextStatus });
+      renderLightboxPins();
+      const inputs = document.querySelectorAll(".pin-input");
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+
+    document.getElementById("lbModel").addEventListener("click", async (ev) => {
+      if (!pinMode || !currentLightboxId) return;
+      const mv = ev.currentTarget;
+      if (typeof mv.positionAndNormalFromPoint !== "function") return;
+      const hit = mv.positionAndNormalFromPoint(ev.clientX, ev.clientY);
+      if (!hit) return;
+      const pos3d = `${hit.position.x.toFixed(3)}m ${hit.position.y.toFixed(3)}m ${hit.position.z.toFixed(3)}m`;
+      const norm3d = `${hit.normal.x.toFixed(3)}m ${hit.normal.y.toFixed(3)}m ${hit.normal.z.toFixed(3)}m`;
+      const asset = assets.find(a => a.id === currentLightboxId);
+      const r = getReview(asset);
+      const nextPins = [...(r.pins || []), { pos3d, norm3d, text: "" }];
+      const nextStatus = (r.status || "pending").toLowerCase() === "pending" ? "revision" : r.status;
+      await patchReviewToDisk(asset.id, { pins: nextPins, status: nextStatus });
+      renderLightboxPins();
+      const inputs = document.querySelectorAll(".pin-input");
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+
+    document.getElementById("lbPinModeBtn").addEventListener("click", (ev) => {
+      pinMode = !pinMode;
+      ev.target.textContent = `Pin Mode: ${pinMode ? "ON" : "OFF"}`;
+      ev.target.style.background = pinMode ? "var(--primary)" : "var(--background)";
+      ev.target.style.color = pinMode ? "var(--primary-foreground)" : "var(--foreground)";
+    });
+    document.getElementById("lbCopyImgBtn").addEventListener("click", (ev) => {
+      const a = assets.find(x => x.id === currentLightboxId);
+      if (a) copyImageToClipboard(a.src, ev.target);
+    });
+    document.getElementById("lbCopyFeedbackBtn").addEventListener("click", (ev) => {
+      const a = assets.find(x => x.id === currentLightboxId);
+      if (a) copyText(`${PROJECT_TITLE} — Marked Feedback:\n\n${formatFeedbackForAsset(a)}`, ev.target);
+    });
+    document.getElementById("lbCloseBtn").addEventListener("click", () => {
+      document.getElementById("lightbox").classList.add("hidden");
+      currentLightboxId = null;
+      render();
+    });
+    document.getElementById("lbPrevBtn").addEventListener("click", () => {
+      const list = getFilteredAssets();
+      const i = list.findIndex(a => a.id === currentLightboxId);
+      if (i > 0) openLightbox(list[i - 1].id);
+    });
+    document.getElementById("lbNextBtn").addEventListener("click", () => {
+      const list = getFilteredAssets();
+      const i = list.findIndex(a => a.id === currentLightboxId);
+      if (i >= 0 && i < list.length - 1) openLightbox(list[i + 1].id);
+    });
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && !document.getElementById("lightbox").classList.contains("hidden")) {
+        document.getElementById("lbCloseBtn").click();
+      }
+    });
+
+    document.getElementById("renderQueueStatus").addEventListener("click", () => {
+      document.getElementById("renderQueueList").classList.toggle("hidden");
+    });
+    document.getElementById("groupVersionsToggle").addEventListener("change", (ev) => {
+      groupVersions = ev.target.checked;
+      render();
+    });
+    document.getElementById("statusFilter").addEventListener("change", (ev) => {
+      statusFilter = ev.target.value;
+      render();
+    });
+    document.getElementById("refreshAssetsBtn").addEventListener("click", async () => {
+      await loadLiveManifest();
+      await hydrateFromDisk();
+      await pollTelemetry();
+      render();
+    });
+    document.getElementById("copyAllFeedbackBtn").addEventListener("click", () => {
+      document.getElementById("summaryTextarea").value = buildGlobalFeedback();
+      document.getElementById("summaryModal").classList.remove("hidden");
+    });
+    document.getElementById("closeSummaryBtn").addEventListener("click", () => {
+      document.getElementById("summaryModal").classList.add("hidden");
+    });
+    document.getElementById("copySummaryModalBtn").addEventListener("click", (ev) => {
+      copyText(document.getElementById("summaryTextarea").value, ev.target);
+    });
+
+    (async () => {
+      document.title = `${PROJECT_TITLE} — Asset & Turnaround Review`;
+      document.getElementById("projectHeading").textContent = `${PROJECT_TITLE} — Asset & Turnaround Board`;
+      const extraSlot = document.getElementById("extraLinksSlot");
+      if (Array.isArray(EXTRA_LINKS) && EXTRA_LINKS.length) {
+        extraSlot.innerHTML = EXTRA_LINKS.map(l => `<a href="${l.href}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] no-underline text-[var(--foreground)]">${l.label}</a>`).join("");
+      }
+      await loadLiveManifest();
+      await hydrateFromDisk();
+      render();
+      pollTelemetry();
+      setInterval(pollTelemetry, 2000);
+    })();
+  </script>
+</body>
+</html>

@@ -1,13 +1,16 @@
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 
-# 1. Install Romaro Skill into Antigravity / Gemini discovery root
-$SkillDest = Join-Path $HOME ".gemini\config\skills\romaro"
-New-Item -ItemType Directory -Force -Path $SkillDest | Out-Null
-Copy-Item -Path (Join-Path $RepoRoot "SKILL.md") -Destination $SkillDest -Force
-Copy-Item -Path (Join-Path $RepoRoot "references") -Destination $SkillDest -Recurse -Force
-Copy-Item -Path (Join-Path $RepoRoot "scripts") -Destination $SkillDest -Recurse -Force
-Write-Host "[OK] Installed Romaro skill to $SkillDest"
+# 1. Install Romaro Skill into Antigravity & Gemini CLI discovery roots
+$SrcSkill = Join-Path $RepoRoot "skills\romaro"
+foreach ($SkillDest in @(
+    (Join-Path $HOME ".gemini\config\skills\romaro"),
+    (Join-Path $HOME ".gemini\skills\romaro")
+)) {
+    New-Item -ItemType Directory -Force -Path $SkillDest | Out-Null
+    Copy-Item -Path (Join-Path $SrcSkill "*") -Destination $SkillDest -Recurse -Force
+    Write-Host "[OK] Installed Romaro skill to $SkillDest"
+}
 
 # 2. Create virtual environment & install dependencies
 $VenvDir = Join-Path $RepoRoot ".venv"

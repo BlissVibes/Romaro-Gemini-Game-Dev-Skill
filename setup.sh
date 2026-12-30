@@ -2,12 +2,12 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")" && pwd)"
 
-SKILL_DEST="$HOME/.gemini/config/skills/romaro"
-mkdir -p "$SKILL_DEST"
-cp -f "$REPO_ROOT/SKILL.md" "$SKILL_DEST/"
-cp -rf "$REPO_ROOT/references" "$SKILL_DEST/"
-cp -rf "$REPO_ROOT/scripts" "$SKILL_DEST/"
-echo "[OK] Installed Romaro skill to $SKILL_DEST"
+SRC_SKILL="$REPO_ROOT/skills/romaro"
+for SKILL_DEST in "$HOME/.gemini/config/skills/romaro" "$HOME/.gemini/skills/romaro"; do
+  mkdir -p "$SKILL_DEST"
+  cp -rf "$SRC_SKILL/"* "$SKILL_DEST/"
+  echo "[OK] Installed Romaro skill to $SKILL_DEST"
+done
 
 VENV_DIR="$REPO_ROOT/.venv"
 if [ ! -d "$VENV_DIR" ]; then

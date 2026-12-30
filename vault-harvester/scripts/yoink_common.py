@@ -535,21 +535,23 @@ def _register_torch_cuda_dlls() -> None:
 
 
 def _get_whisper_model(model_size: Optional[str] = None) -> Any:
-    """Lazy-load faster-whisper on CUDA float16, falling back to CPU int8 if CUDA/cuDNN fails."""
+    """Lazy-load faster-whisper (+ BatchedInferencePipeline) on CUDA float16, falling back to CPU int8."""
     resolved = (model_size or "").strip() or detect_best_local_whisper_model()
     if resolved in _WHISPER_MODEL_CACHE:
         return _WHISPER_MODEL_CACHE[resolved]
     _register_torch_cuda_dlls()
-    from faster_whisper import WhisperModel
+    from faster_whisper import BatchedInferencePipeline, WhisperModel
 
     local_only = "/" in resolved
     try:
         model = WhisperModel(resolved, device="cuda", compute_type="float16", local_files_only=local_only)
-        _WHISPER_MODEL_CACHE[resolved] = (model, "cuda")
+        batched = BatchedInferencePipeline(model=model)
+        _WHISPER_MODEL_CACHE[resolved] = (model, batched, "cuda")
         return _WHISPER_MODEL_CACHE[resolved]
     except Exception:
         model = WhisperModel(resolved, device="cpu", compute_type="int8", local_files_only=local_only)
-        _WHISPER_MODEL_CACHE[resolved] = (model, "cpu")
+        batched = BatchedInferencePipeline(model=model)
+        _WHISPER_MODEL_CACHE[resolved] = (model, batched, "cpu")
         return _WHISPER_MODEL_CACHE[resolved]
 
 
@@ -560,14 +562,14 @@ def transcribe_youtube_audio_whisper(
     extra_meta: Optional[Dict[str, Any]] = None,
     model_size: Optional[str] = None,
 ) -> str:
-    """Download YouTube audio into tmpdir, transcribe with faster-whisper, and format with [HH:MM:SS] timestamps."""
+    """Download YouTube speech audio into tmpdir, batch-transcribe on GPU with faster-whisper, and format [HH:MM:SS] blocks."""
     import yt_dlp
 
     resolved_model = (model_size or "").strip() or detect_best_local_whisper_model()
     audio_opts: Dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
-        "format": "bestaudio/best",
+        "format": "bestaudio[abr<=70]/worstaudio[abr>=32]/worstaudio/bestaudio/best",
         "outtmpl": str(Path(tmpdir) / "%(id)s_audio.%(ext)s"),
         "noplaylist": True,
     }
@@ -611,20 +613,33 @@ def transcribe_youtube_audio_whisper(
     if audio_np.size == 0:
         return ""
 
-    model, dev = _get_whisper_model(resolved_model)
+    model, batched, dev = _get_whisper_model(resolved_model)
+    bsize = 16 if dev == "cuda" else 4
     try:
-        segments, _ = model.transcribe(audio_np, language="en", beam_size=1, vad_filter=True)
+        segments, _ = batched.transcribe(
+            audio_np,
+            language="en",
+            beam_size=1,
+            batch_size=bsize,
+            vad_filter=True,
+            without_timestamps=False,
+        )
         seg_list = list(segments)
     except Exception:
-        if dev == "cuda":
-            from faster_whisper import WhisperModel
-
-            model = WhisperModel(resolved_model, device="cpu", compute_type="int8", local_files_only="/" in resolved_model)
-            _WHISPER_MODEL_CACHE[resolved_model] = (model, "cpu")
+        try:
             segments, _ = model.transcribe(audio_np, language="en", beam_size=1, vad_filter=True)
             seg_list = list(segments)
-        else:
-            raise
+        except Exception:
+            if dev == "cuda":
+                from faster_whisper import BatchedInferencePipeline, WhisperModel
+
+                model = WhisperModel(resolved_model, device="cpu", compute_type="int8", local_files_only="/" in resolved_model)
+                batched = BatchedInferencePipeline(model=model)
+                _WHISPER_MODEL_CACHE[resolved_model] = (model, batched, "cpu")
+                segments, _ = model.transcribe(audio_np, language="en", beam_size=1, vad_filter=True)
+                seg_list = list(segments)
+            else:
+                raise
 
     body: list[str] = []
     block_ts = ""

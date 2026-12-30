@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import yt_dlp
 
+from build_romaro_index import build_index
 from harvest_telemetry import TelemetryStore
 from yoink_common import (
     BUCKETS,
@@ -271,7 +272,9 @@ def main() -> None:
     parser.add_argument("--set-idle-on-finish", action="store_true", help="Set overall_state=idle when finished")
     parser.add_argument("--refresh-catalog", action="store_true", help="Force re-fetch of flat playlist catalog")
     parser.add_argument("--no-whisper", action="store_true", help="Disable faster-whisper fallback for captionless videos")
+    parser.add_argument("--whisper-only", action="store_true", help="Bypass /api/timedtext completely and transcribe audio directly via GPU faster-whisper")
     parser.add_argument("--whisper-model", type=str, default="", help="faster-whisper model (empty = auto-detect best local model)")
+    parser.add_argument("--rebuild-every", type=int, default=50, help="Rebuild FTS5 every N newly saved transcripts (0 = disabled)")
     args = parser.parse_args()
 
     manifest = ManifestStore(namespace=SECTION_KEY)
@@ -379,38 +382,41 @@ def main() -> None:
 
             with tempfile.TemporaryDirectory() as tmpdir_str:
                 tmpdir = Path(tmpdir_str)
-                dl_status = _download_vtt(video_url, tmpdir, slug, vid, telemetry)
-                if dl_status != "ok":
-                    errs += 1
-                    ch_errors += 1
-                    telemetry.update_section(SECTION_KEY, error_count=errs)
-                    telemetry.flush()
-                    if dl_status == "429":
-                        consecutive_429 += 1
-                        if consecutive_429 == 3:
-                            telemetry.log("WARN", SECTION_KEY, f"3 consecutive 429s on {slug}; cooling down 30s")
-                            telemetry.flush()
-                            time.sleep(30.0)
-                        elif consecutive_429 >= 5:
-                            telemetry.log("WARN", SECTION_KEY, f"Stopping {slug} batch after {consecutive_429} consecutive 429s")
-                            telemetry.flush()
-                            time.sleep(POLITE_SLEEP_SEC)
-                            break
-                    else:
-                        consecutive_429 = 0
-                    time.sleep(POLITE_SLEEP_SEC)
-                    continue
+                vtt_path = None
+                if not args.whisper_only:
+                    dl_status = _download_vtt(video_url, tmpdir, slug, vid, telemetry)
+                    if dl_status != "ok":
+                        errs += 1
+                        ch_errors += 1
+                        telemetry.update_section(SECTION_KEY, error_count=errs)
+                        telemetry.flush()
+                        if dl_status == "429":
+                            consecutive_429 += 1
+                            if consecutive_429 == 3:
+                                telemetry.log("WARN", SECTION_KEY, f"3 consecutive 429s on {slug}; cooling down 30s")
+                                telemetry.flush()
+                                time.sleep(30.0)
+                            elif consecutive_429 >= 5:
+                                telemetry.log("WARN", SECTION_KEY, f"Stopping {slug} batch after {consecutive_429} consecutive 429s")
+                                telemetry.flush()
+                                time.sleep(POLITE_SLEEP_SEC)
+                                break
+                        else:
+                            consecutive_429 = 0
+                        time.sleep(POLITE_SLEEP_SEC)
+                        continue
 
-                consecutive_429 = 0
-                vtts = [p for p in tmpdir.iterdir() if p.is_file() and p.name.lower().endswith(".vtt")]
-                vtt_path = _pick_best_vtt(vtts)
+                    consecutive_429 = 0
+                    vtts = [p for p in tmpdir.iterdir() if p.is_file() and p.name.lower().endswith(".vtt")]
+                    vtt_path = _pick_best_vtt(vtts)
+
                 md_text = ""
                 used_whisper = False
                 if vtt_path is not None:
                     vtt_text = vtt_path.read_text(encoding="utf-8", errors="replace")
                     md_text = _format_transcript_md(vtt_text, title=title, video_url=video_url)
 
-                if (vtt_path is None or not _TS_RE.search(md_text)) and not args.no_whisper:
+                if (vtt_path is None or not _TS_RE.search(md_text)) and (args.whisper_only or not args.no_whisper):
                     telemetry.update_section(SECTION_KEY, current_item=f"[Whisper] [{slug}] {title[:30]}")
                     telemetry.flush()
                     try:
@@ -423,6 +429,9 @@ def main() -> None:
                         )
                         used_whisper = bool(md_text.strip() and _TS_RE.search(md_text))
                     except Exception as exc:
+                        errs += 1
+                        ch_errors += 1
+                        telemetry.update_section(SECTION_KEY, error_count=errs)
                         telemetry.log("WARN", SECTION_KEY, f"Whisper fallback failed for {slug}/{vid}: {str(exc)[:120]}")
                         telemetry.flush()
 
@@ -457,7 +466,13 @@ def main() -> None:
                 )
                 telemetry.flush()
                 print(f"[ok] {slug}/{md_dest.name} ({md_dest.stat().st_size} bytes)")
-                time.sleep(POLITE_SLEEP_SEC)
+                if args.rebuild_every > 0 and newly_saved_total % args.rebuild_every == 0:
+                    try:
+                        build_index()
+                    except Exception as exc:
+                        telemetry.log("WARN", SECTION_KEY, f"Periodic FTS5 rebuild skipped: {exc}")
+                        telemetry.flush()
+                time.sleep(1.0 if used_whisper else POLITE_SLEEP_SEC)
 
         per_channel_stats[slug] = {
             "discovered": len(entries),

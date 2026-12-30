@@ -151,6 +151,78 @@ def build_vector_index(
         return meta
 
 
+def _stitch_chunks(
+    ctx_rows: List[sqlite3.Row],
+    center_idx: int,
+    neighbor_chars: int = 500,
+    full_neighbors: bool = False,
+) -> str:
+    """Stitch [center-1, center, center+1] without repeating CHUNK_OVERLAP text.
+
+    Always preserves 100% of center_idx. Trims prev/next non-overlapping wings to
+    neighbor_chars (snapped to word/newline boundary) unless full_neighbors=True.
+    """
+    if not ctx_rows:
+        return ""
+    rows = [(int(r["chunk_idx"]), r["content"]) for r in ctx_rows]
+    # Locate center chunk
+    center_pos = next((i for i, (ci, _) in enumerate(rows) if ci == center_idx), 0)
+    center_text = rows[center_pos][1]
+
+    parts: List[str] = []
+
+    if center_pos > 0:
+        prev_text = rows[center_pos - 1][1]
+        # Strip trailing overlap already present at start of center_text
+        ov = 0
+        max_ov = min(260, len(prev_text), len(center_text))
+        for k in range(max_ov, 39, -1):
+            if prev_text.endswith(center_text[:k]):
+                ov = k
+                break
+        prev_wing = prev_text[:-ov] if ov else prev_text
+        if not full_neighbors and len(prev_wing) > neighbor_chars:
+            cut = prev_wing[-neighbor_chars:]
+            # Snap forward to clean newline/space boundary when feasible
+            nl = cut.find("\n")
+            if 0 <= nl < 120:
+                cut = cut[nl + 1 :]
+            else:
+                sp = cut.find(" ")
+                if 0 <= sp < 60:
+                    cut = cut[sp + 1 :]
+            prev_wing = "…" + cut
+        if prev_wing.strip():
+            parts.append(prev_wing.rstrip("\n"))
+
+    parts.append(center_text)
+
+    if center_pos + 1 < len(rows):
+        next_text = rows[center_pos + 1][1]
+        # Strip leading overlap already present at end of center_text
+        ov = 0
+        max_ov = min(260, len(center_text), len(next_text))
+        for k in range(max_ov, 39, -1):
+            if center_text.endswith(next_text[:k]):
+                ov = k
+                break
+        next_wing = next_text[ov:] if ov else next_text
+        if not full_neighbors and len(next_wing) > neighbor_chars:
+            cut = next_wing[:neighbor_chars]
+            nl = cut.rfind("\n")
+            if nl >= neighbor_chars - 120:
+                cut = cut[:nl]
+            else:
+                sp = cut.rfind(" ")
+                if sp >= neighbor_chars - 60:
+                    cut = cut[:sp]
+            next_wing = cut + "…"
+        if next_wing.strip():
+            parts.append(next_wing.lstrip("\n"))
+
+    return "\n".join(parts)
+
+
 class HybridRetriever:
     """4-Layer Hybrid Retriever: FTS5 + Dense Vectors + RRF + Cross-Encoder Reranker + Parent ±1 Context."""
 
@@ -274,6 +346,7 @@ class HybridRetriever:
         game: str = "",
         expand_context: bool = True,
         use_reranker: bool = True,
+        full_neighbors: bool = False,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         if not self.db_path.exists():
@@ -333,7 +406,25 @@ class HybridRetriever:
 
         final_hits: List[Dict[str, Any]] = []
         tokens = [t.lower() for t in re.findall(r"[A-Za-z0-9_]+", query)]
-        for r in ordered[:top_k]:
+        seen_doc_chunks: Dict[int, set[int]] = {}
+        selected: List[Dict[str, Any]] = []
+        skipped: List[Dict[str, Any]] = []
+        for r in ordered:
+            if len(selected) >= top_k:
+                break
+            doc_id = int(r["doc_id"])
+            c_idx = int(r["chunk_idx"])
+            existing = seen_doc_chunks.get(doc_id)
+            if expand_context and existing and any(abs(ex - c_idx) <= 1 for ex in existing):
+                skipped.append(r)
+                continue
+            selected.append(r)
+            seen_doc_chunks.setdefault(doc_id, set()).add(c_idx)
+        # Fallback if deduping left fewer than top_k (e.g. single-document filtered search)
+        if len(selected) < top_k and skipped:
+            selected.extend(skipped[: top_k - len(selected)])
+
+        for r in selected:
             content = r["content"]
             low = content.lower()
             pos = -1
@@ -351,7 +442,12 @@ class HybridRetriever:
                     (r["doc_id"], max(0, int(r["chunk_idx"]) - 1), int(r["chunk_idx"]) + 1),
                 ).fetchall()
                 if ctx_rows:
-                    expanded_text = "\n...\n".join(cr["content"] for cr in ctx_rows)
+                    expanded_text = _stitch_chunks(
+                        ctx_rows,
+                        center_idx=int(r["chunk_idx"]),
+                        neighbor_chars=500,
+                        full_neighbors=full_neighbors,
+                    )
 
             final_hits.append(
                 {
